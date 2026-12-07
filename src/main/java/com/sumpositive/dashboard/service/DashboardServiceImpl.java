@@ -74,8 +74,10 @@ public class DashboardServiceImpl implements DashboardService {
         Map<TicketPriority, Long> priorityCounts = dashboardQueryRepository.countAssignedOpenTicketsByPriority(orgId, currentUserId);
 
         long openCount = statusCounts.getOrDefault(TicketStatus.OPEN, 0L);
+        long assignedCount = statusCounts.getOrDefault(TicketStatus.ASSIGNED, 0L);
         long inProgressCount = statusCounts.getOrDefault(TicketStatus.IN_PROGRESS, 0L);
-        long totalAssignedOpen = openCount + inProgressCount;
+        long inReviewCount = statusCounts.getOrDefault(TicketStatus.IN_REVIEW, 0L);
+        long totalAssignedOpen = openCount + assignedCount + inProgressCount + inReviewCount;
 
         long criticalOrHigh = priorityCounts.getOrDefault(TicketPriority.CRITICAL, 0L)
                 + priorityCounts.getOrDefault(TicketPriority.HIGH, 0L);
@@ -99,13 +101,15 @@ public class DashboardServiceImpl implements DashboardService {
                 .map(pm -> pm.getProject().getId())
                 .toList();
 
-        Map<UUID, Long> myOpenByProject = dashboardQueryRepository
-                .countOpenTicketsByProjectForUser(orgId, currentUserId, projectIds)
+        Map<UUID, Long> myOpenByProject = projectIds.isEmpty()
+                ? Map.of()
+                : dashboardQueryRepository.countOpenTicketsByProjectForUser(orgId, currentUserId, projectIds)
                 .stream()
                 .collect(Collectors.toMap(row -> (UUID) row[0], row -> ((Number) row[1]).longValue()));
 
-        Map<UUID, Long> totalOpenByProject = dashboardQueryRepository
-                .countTotalOpenTicketsByProjects(orgId, projectIds)
+        Map<UUID, Long> totalOpenByProject = projectIds.isEmpty()
+                ? Map.of()
+                : dashboardQueryRepository.countTotalOpenTicketsByProjects(orgId, projectIds)
                 .stream()
                 .collect(Collectors.toMap(row -> (UUID) row[0], row -> ((Number) row[1]).longValue()));
 
@@ -135,6 +139,8 @@ public class DashboardServiceImpl implements DashboardService {
         List<MyWorkDashboardResponse.UpcomingDeadlineDto> upcomingDeadlines = dashboardQueryRepository
                 .findUserUpcomingDeadlines(orgId, currentUserId, sevenDaysOut, UPCOMING_DEADLINES_LIMIT)
                 .stream()
+                .filter(t -> effectiveFilter.getProjectId() == null
+                        || t.getProject().getId().equals(effectiveFilter.getProjectId()))
                 .map(t -> toUpcomingDeadline(t, today))
                 .toList();
 
@@ -200,10 +206,12 @@ public class DashboardServiceImpl implements DashboardService {
                 .countProjectTicketsByType(projectId, startInstant, endInstant);
 
         long open = byStatus.getOrDefault(TicketStatus.OPEN, 0L);
+        long assigned = byStatus.getOrDefault(TicketStatus.ASSIGNED, 0L);
         long inProgress = byStatus.getOrDefault(TicketStatus.IN_PROGRESS, 0L);
+        long inReview = byStatus.getOrDefault(TicketStatus.IN_REVIEW, 0L);
         long resolved = byStatus.getOrDefault(TicketStatus.RESOLVED, 0L);
         long closed = byStatus.getOrDefault(TicketStatus.CLOSED, 0L);
-        long total = open + inProgress + resolved + closed;
+        long total = open + assigned + inProgress + inReview + resolved + closed;
 
         long terminalCount = resolved + closed;
         double completionPct = total == 0 ? 0.0 : Math.round((terminalCount * 1000.0) / total) / 10.0;
@@ -213,8 +221,12 @@ public class DashboardServiceImpl implements DashboardService {
         long overdue = dashboardQueryRepository.countProjectOverdueTickets(projectId, today);
 
         Object[] pointsRow = dashboardQueryRepository.sumProjectStoryPoints(projectId);
-        long totalStoryPoints = pointsRow != null && pointsRow[0] != null ? ((Number) pointsRow[0]).longValue() : 0L;
-        long completedStoryPoints = pointsRow != null && pointsRow[1] != null ? ((Number) pointsRow[1]).longValue() : 0L;
+        long totalStoryPoints = pointsRow != null && pointsRow.length > 0 && pointsRow[0] != null
+                ? ((Number) pointsRow[0]).longValue()
+                : 0L;
+        long completedStoryPoints = pointsRow != null && pointsRow.length > 1 && pointsRow[1] != null
+                ? ((Number) pointsRow[1]).longValue()
+                : 0L;
 
         List<ProjectMember> members = projectMemberRepository.findAllByProjectIdWithUser(projectId);
         Map<UUID, long[]> workloadMap = new LinkedHashMap<>();
@@ -229,7 +241,7 @@ public class DashboardServiceImpl implements DashboardService {
         }
 
         List<ProjectOverviewStatsResponse.MemberWorkloadDto> memberWorkloads = new ArrayList<>();
-        String leadFullName = null;
+        String leadFullName = project.getLeadUser() != null ? project.getLeadUser().getFullName() : null;
         for (ProjectMember member : members) {
             User memberUser = member.getUser();
             if (leadFullName == null && (member.getProjectRole() == ProjectRoleType.PROJECT_ADMIN
@@ -312,7 +324,9 @@ public class DashboardServiceImpl implements DashboardService {
     }
 
     private MyWorkDashboardResponse.UpcomingDeadlineDto toUpcomingDeadline(Ticket ticket, LocalDate today) {
-        long daysRemaining = ChronoUnit.DAYS.between(today, ticket.getDueDate());
+        long daysRemaining = ticket.getDueDate() != null
+                ? ChronoUnit.DAYS.between(today, ticket.getDueDate())
+                : 0L;
         return MyWorkDashboardResponse.UpcomingDeadlineDto.builder()
                 .ticketId(ticket.getId())
                 .ticketKey(ticket.getTicketKey())

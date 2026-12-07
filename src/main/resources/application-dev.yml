@@ -1,8 +1,10 @@
 spring:
+  application:
+    name: sumpositive-backend
   datasource:
-    url: jdbc:postgresql://localhost:5432/Ticketing_Database
-    username: postgres
-    password: yash2003
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: 10
@@ -11,13 +13,12 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: create
-    show-sql: true
+      ddl-auto: validate
+    show-sql: false
     open-in-view: false
     properties:
       hibernate:
         format_sql: true
-        dialect: org.hibernate.dialect.PostgreSQLDialect
         default_batch_fetch_size: 25
 
   flyway:
@@ -28,20 +29,27 @@ spring:
 
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 25MB
+      max-file-size: 25MB
+      max-request-size: 30MB
+
+server:
+  port: ${SERVER_PORT:8080}
 
 app:
+  bootstrap:
+    enabled: ${BOOTSTRAP_ENABLED:true}
+    admin-email: ${BOOTSTRAP_ADMIN_EMAIL}
+    admin-password: ${BOOTSTRAP_ADMIN_PASSWORD}
+    admin-full-name: ${BOOTSTRAP_ADMIN_NAME:Platform Super Admin}
   jwt:
-    secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
-    access-token-expiration-ms: 86400000
-    refresh-token-expiration-ms: 604800000
+    secret: ${JWT_SECRET}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+    refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
+    issuer: ${JWT_ISSUER:sumpositive-ticketing}
   cors:
-    allowed-origins:
-      - http://localhost:4200
-      - http://127.0.0.1:4200
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
   storage:
-    local-upload-dir: ${UPLOAD_DIR:./uploads/dev}
+    local-upload-dir: ${UPLOAD_DIR}
 
 springdoc:
   api-docs:
@@ -57,6 +65,5 @@ logging:
   level:
     root: INFO
     com.sumpositive: DEBUG
-    org.springframework.security: DEBUG
+    org.springframework.security: INFO
     org.hibernate.SQL: DEBUG
-    org.hibernate.orm.jdbc.bind: TRACE

@@ -1,9 +1,13 @@
 target/
+bin/
+logs/
+uploads/
 !.mvn/wrapper/maven-wrapper.jar
 *.log
 
 # IDEs
 .idea/
+.github/.idea/
 *.iml
 .vscode/
 .classpath

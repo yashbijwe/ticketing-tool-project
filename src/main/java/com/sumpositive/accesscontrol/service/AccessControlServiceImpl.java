@@ -12,6 +12,8 @@ import com.sumpositive.accesscontrol.entity.UserOrgRole;
 import com.sumpositive.accesscontrol.repository.PermissionRepository;
 import com.sumpositive.accesscontrol.repository.RoleRepository;
 import com.sumpositive.accesscontrol.repository.UserOrgRoleRepository;
+import com.sumpositive.common.constants.AppConstants;
+import com.sumpositive.common.constants.PermissionCodes;
 import com.sumpositive.common.enums.OrgRoleType;
 import com.sumpositive.common.enums.ProjectRoleType;
 import com.sumpositive.common.enums.RoleScope;
@@ -157,6 +159,7 @@ public class AccessControlServiceImpl implements AccessControlService {
     public void assignOrganizationRole(UUID userId, AssignOrgRoleRequest request) {
         UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
         UUID currentUserId = SecurityContextUtil.requireCurrentUserId();
+        String actorEmail = SecurityContextUtil.getCurrentUserEmail().orElse(AppConstants.SYSTEM_ACTOR);
 
         User targetUser = userRepository.findByIdAndOrganizationId(userId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
@@ -182,6 +185,7 @@ public class AccessControlServiceImpl implements AccessControlService {
                 .organization(targetUser.getOrganization())
                 .build());
         assignment.setRole(targetRole);
+        assignment.setAssignedBy(actorEmail);
         userOrgRoleRepository.save(assignment);
 
         log.info("Assigned organization role {} to user {} in organization {}",
@@ -192,6 +196,7 @@ public class AccessControlServiceImpl implements AccessControlService {
     @Transactional
     public void assignProjectRole(UUID projectId, AssignProjectRoleRequest request) {
         UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
+        String actorEmail = SecurityContextUtil.getCurrentUserEmail().orElse(AppConstants.SYSTEM_ACTOR);
 
         Project project = projectRepository.findByIdAndOrganizationId(projectId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project", "id", projectId));
@@ -208,6 +213,7 @@ public class AccessControlServiceImpl implements AccessControlService {
                         .build());
 
         membership.setProjectRole(request.getProjectRole());
+        membership.setAssignedBy(actorEmail);
         projectMemberRepository.save(membership);
         log.info("Assigned project role {} to user {} on project {}",
                 request.getProjectRole(), memberUser.getEmail(), project.getProjectKey());
@@ -240,9 +246,6 @@ public class AccessControlServiceImpl implements AccessControlService {
         User user = userRepository.findByIdAndOrganizationId(userId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
 
-        boolean isPlatformAdmin = SecurityContextUtil.hasAuthority("PLATFORM_SUPER_ADMIN")
-                || SecurityContextUtil.hasAuthority("ROLE_PLATFORM_SUPER_ADMIN");
-
         OrgRoleType orgRoleType = null;
         Set<String> orgPermissions = new LinkedHashSet<>();
 
@@ -254,6 +257,9 @@ public class AccessControlServiceImpl implements AccessControlService {
             role.getRolePermissions().forEach(rp ->
                     orgPermissions.add(rp.getPermission().getCode()));
         }
+
+        boolean isPlatformAdmin = orgRoleType == OrgRoleType.PLATFORM_ADMIN
+                || orgPermissions.contains(PermissionCodes.PLATFORM_ONBOARD_ORG);
 
         List<ProjectMember> memberships = projectMemberRepository.findAllByUserIdWithProject(userId);
         Map<UUID, EffectivePermissionsResponse.ProjectRoleSummaryDto> projectRolesMap = new LinkedHashMap<>();
@@ -303,27 +309,39 @@ public class AccessControlServiceImpl implements AccessControlService {
     private Set<String> fallbackProjectPermissions(ProjectRoleType projectRole) {
         return switch (projectRole) {
             case PROJECT_ADMIN, PROJECT_MANAGER -> Set.of(
-                    "PROJECT_MANAGE_SETTINGS",
-                    "PROJECT_MANAGE_MEMBERS",
-                    "TICKET_CREATE",
-                    "TICKET_EDIT_ANY",
-                    "TICKET_DELETE",
-                    "TICKET_ASSIGN",
-                    "TICKET_TRANSITION"
+                    PermissionCodes.PROJECT_VIEW,
+                    PermissionCodes.PROJECT_EDIT_SETTINGS,
+                    PermissionCodes.PROJECT_MANAGE_MEMBERS,
+                    PermissionCodes.PROJECT_ASSIGN_ROLES,
+                    PermissionCodes.TICKET_VIEW,
+                    PermissionCodes.TICKET_CREATE,
+                    PermissionCodes.TICKET_EDIT,
+                    PermissionCodes.TICKET_DELETE,
+                    PermissionCodes.TICKET_ASSIGN,
+                    PermissionCodes.TICKET_CHANGE_STATUS
             );
             case SCRUM_MASTER, PRODUCT_OWNER, TECHNICAL_LEAD, RELEASE_MANAGER -> Set.of(
-                    "TICKET_CREATE",
-                    "TICKET_EDIT_ANY",
-                    "TICKET_ASSIGN",
-                    "TICKET_TRANSITION"
+                    PermissionCodes.PROJECT_VIEW,
+                    PermissionCodes.TICKET_VIEW,
+                    PermissionCodes.TICKET_CREATE,
+                    PermissionCodes.TICKET_EDIT,
+                    PermissionCodes.TICKET_ASSIGN,
+                    PermissionCodes.TICKET_CHANGE_STATUS,
+                    PermissionCodes.TICKET_REVIEW
             );
             case BUSINESS_ANALYST, DEVELOPER, QA_ENGINEER, DEVOPS_ENGINEER, UI_UX_DESIGNER -> Set.of(
-                    "TICKET_CREATE",
-                    "TICKET_EDIT_OWN",
-                    "TICKET_ASSIGN",
-                    "TICKET_TRANSITION"
+                    PermissionCodes.PROJECT_VIEW,
+                    PermissionCodes.TICKET_VIEW,
+                    PermissionCodes.TICKET_CREATE,
+                    PermissionCodes.TICKET_EDIT,
+                    PermissionCodes.TICKET_ASSIGN,
+                    PermissionCodes.TICKET_CHANGE_STATUS,
+                    PermissionCodes.TICKET_QA_VERIFY
             );
-            case TECHNICAL_REVIEWER, VIEWER, STAKEHOLDER -> Set.of("TICKET_VIEW");
+            case TECHNICAL_REVIEWER, VIEWER, STAKEHOLDER -> Set.of(
+                    PermissionCodes.PROJECT_VIEW,
+                    PermissionCodes.TICKET_VIEW
+            );
         };
     }
 }
