@@ -1,0 +1,171 @@
+package com.sumpositive.project.service;
+
+import com.sumpositive.common.constants.AppConstants;
+import com.sumpositive.common.enums.ProjectRoleType;
+import com.sumpositive.common.enums.ProjectStatus;
+import com.sumpositive.common.enums.UserStatus;
+import com.sumpositive.common.exception.BusinessRuleException;
+import com.sumpositive.common.exception.DuplicateResourceException;
+import com.sumpositive.common.exception.ResourceNotFoundException;
+import com.sumpositive.common.util.SecurityContextUtil;
+import com.sumpositive.project.dto.request.AddProjectMemberRequest;
+import com.sumpositive.project.dto.request.UpdateProjectMemberRoleRequest;
+import com.sumpositive.project.dto.response.ProjectMemberResponse;
+import com.sumpositive.project.entity.Project;
+import com.sumpositive.project.entity.ProjectMember;
+import com.sumpositive.project.mapper.ProjectMapper;
+import com.sumpositive.project.repository.ProjectMemberRepository;
+import com.sumpositive.project.repository.ProjectRepository;
+import com.sumpositive.user.entity.User;
+import com.sumpositive.user.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class ProjectMemberServiceImpl implements ProjectMemberService {
+
+    private final ProjectRepository projectRepository;
+    private final ProjectMemberRepository projectMemberRepository;
+    private final UserRepository userRepository;
+    private final ProjectMapper projectMapper;
+
+    @Override
+    public List<ProjectMemberResponse> getProjectMembers(UUID projectId) {
+        UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
+        Project project = projectRepository.findByIdAndOrganizationId(projectId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project", "id", projectId));
+
+        UUID leadUserId = project.getLeadUser() != null ? project.getLeadUser().getId() : null;
+        return projectMemberRepository.findAllByProjectIdWithUserDetails(projectId)
+                .stream()
+                .map(member -> projectMapper.toProjectMemberResponse(member, leadUserId))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public ProjectMemberResponse addProjectMember(UUID projectId, AddProjectMemberRequest request) {
+        UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
+        Project project = projectRepository.findByIdAndOrganizationId(projectId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project", "id", projectId));
+
+        ensureProjectIsActive(project);
+
+        if (projectMemberRepository.existsByProjectIdAndUserId(projectId, request.getUserId())) {
+            throw new DuplicateResourceException("ProjectMember", "userId", request.getUserId());
+        }
+
+        User targetUser = userRepository.findByIdAndOrganizationId(request.getUserId(), orgId)
+                .orElseThrow(() -> new BusinessRuleException(
+                        "BR-001",
+                        "User does not belong to this organization"));
+
+        if (targetUser.getStatus() != UserStatus.ACTIVE) {
+            throw new BusinessRuleException(
+                    "BR-012",
+                    "Only ACTIVE organization members can be added to a project");
+        }
+
+        String actorEmail = SecurityContextUtil.getCurrentUserEmail().orElse(AppConstants.SYSTEM_ACTOR);
+
+        ProjectMember member = ProjectMember.builder()
+                .project(project)
+                .user(targetUser)
+                .projectRole(request.getProjectRole())
+                .assignedBy(actorEmail)
+                .build();
+
+        ProjectMember saved = projectMemberRepository.save(member);
+        UUID leadUserId = project.getLeadUser() != null ? project.getLeadUser().getId() : null;
+
+        log.info("Added user {} to project {} with role {}", targetUser.getId(), projectId, request.getProjectRole());
+        return projectMapper.toProjectMemberResponse(saved, leadUserId);
+    }
+
+    @Override
+    @Transactional
+    public ProjectMemberResponse updateProjectMemberRole(
+            UUID projectId,
+            UUID userId,
+            UpdateProjectMemberRoleRequest request) {
+        UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
+        Project project = projectRepository.findByIdAndOrganizationId(projectId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project", "id", projectId));
+
+        ensureProjectIsActive(project);
+
+        ProjectMember member = projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("ProjectMember", "userId", userId));
+
+        // BR-007: Enforce minimum one PROJECT_ADMIN per project
+        if (member.getProjectRole() == ProjectRoleType.PROJECT_ADMIN
+                && request.getProjectRole() != ProjectRoleType.PROJECT_ADMIN) {
+            long adminCount = projectMemberRepository.countByProjectIdAndProjectRole(
+                    projectId, ProjectRoleType.PROJECT_ADMIN);
+            if (adminCount <= 1) {
+                throw new BusinessRuleException(
+                        "BR-007",
+                        "Project must retain at least one Project Admin");
+            }
+        }
+
+        member.setProjectRole(request.getProjectRole());
+        member.setAssignedBy(SecurityContextUtil.getCurrentUserEmail().orElse(AppConstants.SYSTEM_ACTOR));
+
+        ProjectMember saved = projectMemberRepository.save(member);
+        UUID leadUserId = project.getLeadUser() != null ? project.getLeadUser().getId() : null;
+
+        log.info("Updated project role for user {} in project {} to {}", userId, projectId, request.getProjectRole());
+        return projectMapper.toProjectMemberResponse(saved, leadUserId);
+    }
+
+    @Override
+    @Transactional
+    public void removeProjectMember(UUID projectId, UUID userId) {
+        UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
+        Project project = projectRepository.findByIdAndOrganizationId(projectId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project", "id", projectId));
+
+        ensureProjectIsActive(project);
+
+        ProjectMember member = projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("ProjectMember", "userId", userId));
+
+        // BR-007: Project lead cannot be removed while still designated as project lead
+        if (project.getLeadUser() != null && project.getLeadUser().getId().equals(userId)) {
+            throw new BusinessRuleException(
+                    "BR-007",
+                    "Cannot remove the current Project Lead from project members; reassign Project Lead first");
+        }
+
+        // BR-007: Enforce minimum one PROJECT_ADMIN per project
+        if (member.getProjectRole() == ProjectRoleType.PROJECT_ADMIN) {
+            long adminCount = projectMemberRepository.countByProjectIdAndProjectRole(
+                    projectId, ProjectRoleType.PROJECT_ADMIN);
+            if (adminCount <= 1) {
+                throw new BusinessRuleException(
+                        "BR-007",
+                        "Cannot remove the last Project Admin from the project");
+            }
+        }
+
+        projectMemberRepository.delete(member);
+        log.info("Removed user {} from project {}", userId, projectId);
+    }
+
+    private void ensureProjectIsActive(Project project) {
+        if (project.getStatus() == ProjectStatus.ARCHIVED) {
+            throw new BusinessRuleException(
+                    "PRJ-004",
+                    "Cannot modify membership on an archived project");
+        }
+    }
+}
