@@ -108,7 +108,7 @@ public class InvitationServiceImpl implements InvitationService {
                 .department(department)
                 .assignedOrgRole(request.getOrgRole())
                 .invitationToken(KeyGeneratorUtil.generateInvitationToken())
-                .status(InvitationStatus.PENDING)
+                .status(InvitationStatus.ACCEPTED)
                 .expiresAt(Instant.now().plus(AppConstants.INVITATION_EXPIRY_HOURS, ChronoUnit.HOURS))
                 .invitedBy(inviterEmail)
                 .build();
