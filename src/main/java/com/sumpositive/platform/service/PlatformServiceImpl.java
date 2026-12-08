@@ -1,11 +1,19 @@
 package com.sumpositive.platform.service;
 
+import com.sumpositive.accesscontrol.entity.Role;
+import com.sumpositive.accesscontrol.entity.UserOrgRole;
+import com.sumpositive.accesscontrol.repository.RoleRepository;
+import com.sumpositive.accesscontrol.repository.UserOrgRoleRepository;
 import com.sumpositive.common.constants.AppConstants;
+import com.sumpositive.common.enums.InvitationStatus;
 import com.sumpositive.common.enums.OrgRoleType;
+import com.sumpositive.common.enums.RoleScope;
 import com.sumpositive.common.enums.UserStatus;
 import com.sumpositive.common.exception.DuplicateResourceException;
 import com.sumpositive.common.exception.ResourceNotFoundException;
+import com.sumpositive.common.service.EmailService;
 import com.sumpositive.common.util.KeyGeneratorUtil;
+import com.sumpositive.common.util.PasswordGeneratorUtil;
 import com.sumpositive.common.util.SecurityContextUtil;
 import com.sumpositive.organization.entity.Organization;
 import com.sumpositive.organization.entity.OrganizationSettings;
@@ -26,6 +34,7 @@ import com.sumpositive.user.repository.UserInvitationRepository;
 import com.sumpositive.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,6 +60,10 @@ public class PlatformServiceImpl implements PlatformService {
     private final OrganizationSettingsRepository organizationSettingsRepository;
     private final UserRepository userRepository;
     private final UserInvitationRepository userInvitationRepository;
+    private final RoleRepository roleRepository;
+    private final UserOrgRoleRepository userOrgRoleRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final EmailService emailService;
 
     @Override
     @Transactional
@@ -87,24 +100,42 @@ public class PlatformServiceImpl implements PlatformService {
                 .build();
         organizationSettingsRepository.save(settings);
 
+        String randomPassword = PasswordGeneratorUtil.generateRandomPassword(12);
+
         User initialAdmin = User.builder()
                 .organization(savedOrg)
                 .fullName(request.getAdminFullName().trim())
                 .email(normalizedAdminEmail)
-                .status(UserStatus.INVITED)
+                .passwordHash(passwordEncoder.encode(randomPassword))
+                .mustResetPassword(true)
+                .status(UserStatus.ACTIVE)
                 .build();
         User savedAdmin = userRepository.save(initialAdmin);
 
+        String inviterEmail = SecurityContextUtil.getCurrentUserEmail().orElse(AppConstants.SYSTEM_ACTOR);
+        Role orgAdminRole = resolveOrganizationRole(savedOrg.getId(), OrgRoleType.ORG_ADMIN);
+        userOrgRoleRepository.save(UserOrgRole.builder()
+                .organization(savedOrg)
+                .user(savedAdmin)
+                .role(orgAdminRole)
+                .assignedBy(inviterEmail)
+                .build());
+
+        Instant now = Instant.now();
         UserInvitation invitation = UserInvitation.builder()
                 .organization(savedOrg)
                 .email(normalizedAdminEmail)
                 .fullName(request.getAdminFullName().trim())
                 .assignedOrgRole(OrgRoleType.ORG_ADMIN)
                 .invitationToken(KeyGeneratorUtil.generateInvitationToken())
-                .expiresAt(Instant.now().plus(AppConstants.INVITATION_EXPIRY_HOURS, ChronoUnit.HOURS))
-                .invitedBy(SecurityContextUtil.getCurrentUserEmail().orElse(AppConstants.SYSTEM_ACTOR))
+                .status(InvitationStatus.ACCEPTED)
+                .acceptedAt(now)
+                .expiresAt(now.plus(AppConstants.INVITATION_EXPIRY_HOURS, ChronoUnit.HOURS))
+                .invitedBy(inviterEmail)
                 .build();
         userInvitationRepository.save(invitation);
+
+        emailService.sendLoginCredentialsEmail(savedAdmin.getEmail(), savedAdmin.getFullName(), randomPassword);
 
         log.info("Onboarded organization '{}' ({}) with initial ORG_ADMIN '{}'",
                 savedOrg.getName(), savedOrg.getId(), savedAdmin.getEmail());
@@ -160,6 +191,13 @@ public class PlatformServiceImpl implements PlatformService {
                 .activeTemplatesCount(activeTemplates)
                 .recentOnboardings(recentOnboardings)
                 .build();
+    }
+
+    private Role resolveOrganizationRole(UUID orgId, OrgRoleType orgRoleType) {
+        String roleCode = orgRoleType.name();
+        return roleRepository.findByOrganizationIdAndScopeAndRoleCode(orgId, RoleScope.ORGANIZATION, roleCode)
+                .or(() -> roleRepository.findByOrganizationIsNullAndScopeAndRoleCode(RoleScope.ORGANIZATION, roleCode))
+                .orElseThrow(() -> new ResourceNotFoundException("Role", "roleCode", roleCode));
     }
 
     private PlatformConfig getOrCreateGlobalConfig() {

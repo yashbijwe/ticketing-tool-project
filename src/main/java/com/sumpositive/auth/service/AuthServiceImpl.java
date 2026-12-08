@@ -98,6 +98,7 @@ public class AuthServiceImpl implements AuthService {
                 .email(user.getEmail())
                 .fullName(user.getFullName())
                 .orgRole(roleCode)
+                .mustResetPassword(user.isMustResetPassword())
                 .permissions(permissions)
                 .build();
     }
@@ -127,6 +128,7 @@ public class AuthServiceImpl implements AuthService {
                 .email(user.getEmail())
                 .fullName(user.getFullName())
                 .orgRole(userOrgRole.getRole().getRoleCode())
+                .mustResetPassword(user.isMustResetPassword())
                 .permissions(permissions)
                 .build();
     }
@@ -188,6 +190,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        user.setMustResetPassword(false);
         userRepository.save(user);
 
         log.info("Password successfully reset for user {}", user.getEmail());
@@ -211,6 +214,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        user.setMustResetPassword(false);
         userRepository.save(user);
 
         log.info("User {} changed their password", user.getEmail());

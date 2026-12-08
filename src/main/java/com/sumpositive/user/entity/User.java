@@ -89,6 +89,10 @@ public class User {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "must_reset_password", nullable = false)
+    @Builder.Default
+    private boolean mustResetPassword = false;
+    
     @PrePersist
     protected void onCreate() {
         Instant now = Instant.now();

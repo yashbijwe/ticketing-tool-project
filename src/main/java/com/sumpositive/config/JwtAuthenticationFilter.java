@@ -1,5 +1,7 @@
 package com.sumpositive.config;
 
+import com.sumpositive.user.entity.User;
+import com.sumpositive.user.repository.UserRepository;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -20,6 +22,7 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Slf4j
 @Component
@@ -29,6 +32,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtTokenProvider jwtTokenProvider;
+    private final UserRepository userRepository;
 
     @Override
     protected void doFilterInternal(
@@ -41,6 +45,26 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (StringUtils.hasText(token) && jwtTokenProvider.validateToken(token)) {
             Claims claims = jwtTokenProvider.parseClaims(token);
             String email = claims.getSubject();
+            String userIdStr = claims.get("userId", String.class);
+
+            boolean mustResetPassword = false;
+            if (StringUtils.hasText(userIdStr)) {
+                mustResetPassword = userRepository.findById(UUID.fromString(userIdStr))
+                        .map(User::isMustResetPassword)
+                        .orElse(false);
+            }
+
+            String path = request.getRequestURI();
+            if (mustResetPassword
+                    && !path.equals("/api/v1/auth/change-password")
+                    && !path.equals("/api/v1/auth/me")) {
+                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                response.setContentType("application/json");
+                response.getWriter().write(
+                        "{\"success\":false,\"status\":403,\"message\":\"Password reset required. Call POST /api/v1/auth/change-password first.\"}"
+                );
+                return;
+            }
 
             List<?> rawAuthorities = claims.get("authorities", List.class);
             List<SimpleGrantedAuthority> authorities = rawAuthorities == null
@@ -52,7 +76,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             Map<String, Object> principalMap = new HashMap<>();
             principalMap.put("email", email);
-            principalMap.put("userId", claims.get("userId", String.class));
+            principalMap.put("userId", userIdStr);
             principalMap.put("organizationId", claims.get("organizationId", String.class));
 
             UsernamePasswordAuthenticationToken authentication =

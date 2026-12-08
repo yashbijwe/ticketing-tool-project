@@ -21,5 +21,6 @@ public class AuthResponse {
     private String email;
     private String fullName;
     private String orgRole;
+    private boolean mustResetPassword;
     private List<String> permissions;
 }

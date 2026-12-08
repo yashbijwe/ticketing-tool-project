@@ -12,7 +12,9 @@ import com.sumpositive.common.enums.UserStatus;
 import com.sumpositive.common.exception.BusinessRuleException;
 import com.sumpositive.common.exception.DuplicateResourceException;
 import com.sumpositive.common.exception.ResourceNotFoundException;
+import com.sumpositive.common.service.EmailService;
 import com.sumpositive.common.util.KeyGeneratorUtil;
+import com.sumpositive.common.util.PasswordGeneratorUtil;
 import com.sumpositive.common.util.SecurityContextUtil;
 import com.sumpositive.organization.entity.Department;
 import com.sumpositive.organization.entity.Organization;
@@ -53,6 +55,7 @@ public class InvitationServiceImpl implements InvitationService {
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final UserMapper userMapper;
+    private final EmailService emailService;
 
     @Override
     @Transactional
@@ -80,13 +83,18 @@ public class InvitationServiceImpl implements InvitationService {
 
         Role resolvedRole = resolveOrganizationRole(orgId, request.getOrgRole());
 
+        // 1. Generate random password & store BCrypt hash in DB with mustResetPassword = true
+        String rawRandomPassword = PasswordGeneratorUtil.generateRandomPassword(12);
+
         User invitedUser = User.builder()
                 .organization(organization)
                 .fullName(request.getFullName().trim())
                 .email(normalizedEmail)
                 .jobTitle(request.getJobTitle())
                 .department(department)
-                .status(UserStatus.INVITED)
+                .passwordHash(passwordEncoder.encode(rawRandomPassword))
+                .mustResetPassword(true)
+                .status(UserStatus.ACTIVE)
                 .build();
         User savedUser = userRepository.save(invitedUser);
 
@@ -100,6 +108,7 @@ public class InvitationServiceImpl implements InvitationService {
                 .build();
         userOrgRoleRepository.save(userOrgRole);
 
+        Instant now = Instant.now();
         UserInvitation invitation = UserInvitation.builder()
                 .organization(organization)
                 .email(normalizedEmail)
@@ -109,13 +118,17 @@ public class InvitationServiceImpl implements InvitationService {
                 .assignedOrgRole(request.getOrgRole())
                 .invitationToken(KeyGeneratorUtil.generateInvitationToken())
                 .status(InvitationStatus.ACCEPTED)
-                .expiresAt(Instant.now().plus(AppConstants.INVITATION_EXPIRY_HOURS, ChronoUnit.HOURS))
+                .acceptedAt(now)
+                .expiresAt(now.plus(AppConstants.INVITATION_EXPIRY_HOURS, ChronoUnit.HOURS))
                 .invitedBy(inviterEmail)
                 .build();
 
         UserInvitation savedInvitation = userInvitationRepository.save(invitation);
-        log.info("Created invitation {} for '{}' in organization {}", savedInvitation.getId(), normalizedEmail, orgId);
 
+        // 2. Send email ID + random password to the user
+        emailService.sendLoginCredentialsEmail(savedUser.getEmail(), savedUser.getFullName(), rawRandomPassword);
+
+        log.info("Created auto-accepted invitation {} for '{}' in organization {}", savedInvitation.getId(), normalizedEmail, orgId);
         return savedInvitation.getId();
     }
 
@@ -125,13 +138,13 @@ public class InvitationServiceImpl implements InvitationService {
         UserInvitation invitation = userInvitationRepository.findByInvitationToken(request.getToken().trim())
                 .orElseThrow(() -> new ResourceNotFoundException("UserInvitation", "token", "provided"));
 
-        if (invitation.getStatus() != InvitationStatus.PENDING) {
+        if (invitation.getStatus() != InvitationStatus.PENDING && invitation.getStatus() != InvitationStatus.ACCEPTED) {
             throw new BusinessRuleException(
                     "USR-001",
-                    "Invitation is no longer pending (current status: " + invitation.getStatus() + ")");
+                    "Invitation cannot be accepted (current status: " + invitation.getStatus() + ")");
         }
 
-        if (invitation.isExpired()) {
+        if (invitation.getStatus() == InvitationStatus.PENDING && invitation.isExpired()) {
             invitation.setStatus(InvitationStatus.EXPIRED);
             userInvitationRepository.save(invitation);
             throw new BusinessRuleException("USR-002", "Invitation link has expired");
@@ -154,6 +167,12 @@ public class InvitationServiceImpl implements InvitationService {
 
         if (StringUtils.hasText(request.getPassword())) {
             user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
+            user.setMustResetPassword(false);
+        } else if (user.getPasswordHash() == null) {
+            String rawRandomPassword = PasswordGeneratorUtil.generateRandomPassword(12);
+            user.setPasswordHash(passwordEncoder.encode(rawRandomPassword));
+            user.setMustResetPassword(true);
+            emailService.sendLoginCredentialsEmail(user.getEmail(), user.getFullName(), rawRandomPassword);
         }
 
         user.setStatus(UserStatus.ACTIVE);
@@ -172,11 +191,13 @@ public class InvitationServiceImpl implements InvitationService {
         userOrgRole.setAssignedBy(invitation.getInvitedBy());
         userOrgRoleRepository.save(userOrgRole);
 
-        invitation.setStatus(InvitationStatus.ACCEPTED);
-        invitation.setAcceptedAt(Instant.now());
-        userInvitationRepository.save(invitation);
+        if (invitation.getStatus() != InvitationStatus.ACCEPTED) {
+            invitation.setStatus(InvitationStatus.ACCEPTED);
+            invitation.setAcceptedAt(Instant.now());
+            userInvitationRepository.save(invitation);
+        }
 
-        log.info("Invitation {} accepted; user {} is now ACTIVE", invitation.getId(), activatedUser.getEmail());
+        log.info("Invitation {} accepted; user {} is ACTIVE", invitation.getId(), activatedUser.getEmail());
 
         return userMapper.toUserDetailResponse(
                 activatedUser,
@@ -191,10 +212,8 @@ public class InvitationServiceImpl implements InvitationService {
         UserInvitation invitation = userInvitationRepository.findByInvitationToken(token.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("UserInvitation", "token", "provided"));
 
-        if (invitation.getStatus() != InvitationStatus.PENDING) {
-            throw new BusinessRuleException(
-                    "USR-001",
-                    "Only pending invitations can be declined");
+        if (invitation.getStatus() == InvitationStatus.REVOKED || invitation.getStatus() == InvitationStatus.EXPIRED) {
+            throw new BusinessRuleException("USR-001", "Invitation cannot be declined");
         }
 
         invitation.setStatus(InvitationStatus.REVOKED);
@@ -217,17 +236,28 @@ public class InvitationServiceImpl implements InvitationService {
         UserInvitation invitation = userInvitationRepository.findByIdAndOrganizationId(invitationId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("UserInvitation", "id", invitationId));
 
-        if (invitation.getStatus() == InvitationStatus.ACCEPTED) {
-            throw new BusinessRuleException("USR-003", "Cannot resend an invitation that has already been accepted");
+        if (invitation.getStatus() == InvitationStatus.REVOKED) {
+            throw new BusinessRuleException("USR-003", "Cannot resend a revoked invitation");
         }
 
+        String rawRandomPassword = PasswordGeneratorUtil.generateRandomPassword(12);
+        userRepository.findByEmailIgnoreCaseAndOrganizationId(invitation.getEmail(), orgId)
+                .ifPresent(user -> {
+                    user.setPasswordHash(passwordEncoder.encode(rawRandomPassword));
+                    user.setMustResetPassword(true);
+                    user.setStatus(UserStatus.ACTIVE);
+                    userRepository.save(user);
+                });
+
         invitation.setInvitationToken(KeyGeneratorUtil.generateInvitationToken());
-        invitation.setStatus(InvitationStatus.PENDING);
+        invitation.setStatus(InvitationStatus.ACCEPTED);
+        invitation.setAcceptedAt(Instant.now());
         invitation.setExpiresAt(Instant.now().plus(AppConstants.INVITATION_EXPIRY_HOURS, ChronoUnit.HOURS));
         invitation.setInvitedBy(SecurityContextUtil.getCurrentUserEmail().orElse(AppConstants.SYSTEM_ACTOR));
         userInvitationRepository.save(invitation);
 
-        log.info("Resent invitation {} for '{}'", invitationId, invitation.getEmail());
+        emailService.sendLoginCredentialsEmail(invitation.getEmail(), invitation.getFullName(), rawRandomPassword);
+        log.info("Resent invitation {} for '{}' with new random password", invitationId, invitation.getEmail());
     }
 
     private Role resolveOrganizationRole(UUID orgId, OrgRoleType orgRoleType) {
