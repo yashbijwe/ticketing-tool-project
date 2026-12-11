@@ -1,17 +1,17 @@
 package com.sumpositive.dashboard.dto.response;
 
-import com.sumpositive.common.enums.ProjectRoleType;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
 import com.sumpositive.common.enums.ProjectStatus;
 import com.sumpositive.common.enums.TicketPriority;
 import com.sumpositive.common.enums.TicketStatus;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
 
 @Data
 @Builder
@@ -36,7 +36,7 @@ public class ProjectWorkspaceDashboardResponse {
     public static class MemberWorkloadDto {
         private UUID userId;
         private String fullName;
-        private ProjectRoleType role;
+        private String role;
         private long openAssignedTickets;
     }
 }

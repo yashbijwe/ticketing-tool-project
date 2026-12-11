@@ -1,6 +1,5 @@
 package com.sumpositive.project.repository;
 
-import com.sumpositive.common.enums.ProjectRoleType;
 import com.sumpositive.project.entity.ProjectMember;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -30,7 +29,7 @@ public interface ProjectMemberRepository extends JpaRepository<ProjectMember, UU
 
     long countByProjectId(UUID projectId);
 
-    long countByProjectIdAndProjectRole(UUID projectId, ProjectRoleType projectRole);
+    long countByProjectIdAndProjectRole(UUID projectId, String projectRole);
 
     List<ProjectMember> findAllByUserIdAndProjectOrganizationId(UUID userId, UUID organizationId);
 
@@ -43,7 +42,7 @@ public interface ProjectMemberRepository extends JpaRepository<ProjectMember, UU
             GROUP BY pm.project.id
             """)
     List<Object[]> countMembersByProjectIds(@Param("projectIds") Collection<UUID> projectIds);
-    
+
     @Query("""
             SELECT pm FROM ProjectMember pm
             JOIN FETCH pm.project p
@@ -51,7 +50,7 @@ public interface ProjectMemberRepository extends JpaRepository<ProjectMember, UU
             WHERE pm.user.id = :userId
             """)
     List<ProjectMember> findAllByUserIdWithProject(@Param("userId") UUID userId);
-    
+
     @Query("""
             SELECT pm FROM ProjectMember pm
             JOIN FETCH pm.user u

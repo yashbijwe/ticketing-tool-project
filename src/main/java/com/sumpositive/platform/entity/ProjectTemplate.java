@@ -1,9 +1,14 @@
 package com.sumpositive.platform.entity;
 
-import com.sumpositive.common.enums.ProjectRoleType;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
 import com.sumpositive.common.enums.ProjectType;
 import com.sumpositive.common.enums.TicketStatus;
 import com.sumpositive.common.enums.TicketType;
+
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -24,11 +29,6 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
 
 @Entity
 @Table(name = "project_templates")
@@ -66,7 +66,7 @@ public class ProjectTemplate {
     @Column(name = "role_type", nullable = false, length = 40)
     @OrderColumn(name = "sort_order")
     @Builder.Default
-    private List<ProjectRoleType> defaultRoles = new ArrayList<>();
+    private List<String> defaultRoles = new ArrayList<>();
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "project_template_ticket_types", joinColumns = @JoinColumn(name = "template_id"))

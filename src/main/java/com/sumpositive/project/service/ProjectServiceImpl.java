@@ -1,9 +1,12 @@
 package com.sumpositive.project.service;
 
+import com.sumpositive.accesscontrol.entity.Role;
+import com.sumpositive.accesscontrol.repository.RoleRepository;
 import com.sumpositive.common.constants.AppConstants;
 import com.sumpositive.common.constants.PermissionCodes;
-import com.sumpositive.common.enums.ProjectRoleType;
 import com.sumpositive.common.enums.ProjectStatus;
+import com.sumpositive.common.enums.RoleScope;
+import com.sumpositive.common.enums.TicketPriority;
 import com.sumpositive.common.enums.TicketStatus;
 import com.sumpositive.common.enums.UserStatus;
 import com.sumpositive.common.exception.BusinessRuleException;
@@ -38,6 +41,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -51,6 +55,8 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class ProjectServiceImpl implements ProjectService {
 
+    private static final String ROLE_PROJECT_ADMIN = "PROJECT_ADMIN";
+
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
     private final OrganizationRepository organizationRepository;
@@ -58,6 +64,7 @@ public class ProjectServiceImpl implements ProjectService {
     private final ProjectTemplateRepository projectTemplateRepository;
     private final UserRepository userRepository;
     private final TicketRepository ticketRepository;
+    private final RoleRepository roleRepository;
     private final ProjectMapper projectMapper;
 
     @Override
@@ -82,10 +89,10 @@ public class ProjectServiceImpl implements ProjectService {
 
         List<UUID> projectIds = projectPage.getContent().stream().map(Project::getId).toList();
         if (projectIds.isEmpty()) {
-        	return PagedResponse.from(projectPage, p -> projectMapper.toProjectCardResponse(p, null, 0, 0, 0));
+            return PagedResponse.from(projectPage, p -> projectMapper.toProjectCardResponse(p, null, 0, 0, 0));
         }
 
-        Map<UUID, ProjectRoleType> userRolesByProjectId = projectMemberRepository
+        Map<UUID, String> userRolesByProjectId = projectMemberRepository
                 .findAllByUserIdAndProjectIdIn(currentUserId, projectIds)
                 .stream()
                 .collect(Collectors.toMap(
@@ -126,7 +133,7 @@ public class ProjectServiceImpl implements ProjectService {
         Project project = projectRepository.findByIdAndOrganizationIdWithDetails(projectId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project", "id", projectId));
 
-        ProjectRoleType currentUserRole = projectMemberRepository.findByProjectIdAndUserId(projectId, currentUserId)
+        String currentUserRole = projectMemberRepository.findByProjectIdAndUserId(projectId, currentUserId)
                 .map(ProjectMember::getProjectRole)
                 .orElse(null);
 
@@ -188,7 +195,7 @@ public class ProjectServiceImpl implements ProjectService {
                         ? request.getDefaultPriority()
                         : organization.getSettings() != null
                                 ? organization.getSettings().getDefaultPriority()
-                                : com.sumpositive.common.enums.TicketPriority.MEDIUM)
+                                : TicketPriority.MEDIUM)
                 .department(department)
                 .template(template)
                 .leadUser(leadUser)
@@ -198,21 +205,22 @@ public class ProjectServiceImpl implements ProjectService {
                 .build();
 
         // Build deduplicated initial member map; ensure lead is enrolled as PROJECT_ADMIN (BR-007)
-        Map<UUID, ProjectRoleType> memberRoles = new LinkedHashMap<>();
+        Map<UUID, String> memberRoles = new LinkedHashMap<>();
         if (request.getInitialMembers() != null) {
             for (AddProjectMemberRequest m : request.getInitialMembers()) {
-                memberRoles.put(m.getUserId(), m.getProjectRole());
+                Role resolvedRole = resolveProjectRole(orgId, m.getProjectRole());
+                memberRoles.put(m.getUserId(), resolvedRole.getRoleCode());
             }
         }
-        memberRoles.putIfAbsent(leadUser.getId(), ProjectRoleType.PROJECT_ADMIN);
+        memberRoles.putIfAbsent(leadUser.getId(), ROLE_PROJECT_ADMIN);
 
         boolean hasProjectAdmin = memberRoles.values().stream()
-                .anyMatch(role -> role == ProjectRoleType.PROJECT_ADMIN);
+                .anyMatch(ROLE_PROJECT_ADMIN::equals);
         if (!hasProjectAdmin) {
-            memberRoles.put(leadUser.getId(), ProjectRoleType.PROJECT_ADMIN);
+            memberRoles.put(leadUser.getId(), ROLE_PROJECT_ADMIN);
         }
 
-        for (Map.Entry<UUID, ProjectRoleType> entry : memberRoles.entrySet()) {
+        for (Map.Entry<UUID, String> entry : memberRoles.entrySet()) {
             User memberUser = entry.getKey().equals(leadUser.getId())
                     ? leadUser
                     : resolveActiveOrgUser(entry.getKey(), orgId);
@@ -227,7 +235,7 @@ public class ProjectServiceImpl implements ProjectService {
 
         Project saved = projectRepository.save(project);
         UUID currentUserId = SecurityContextUtil.requireCurrentUserId();
-        ProjectRoleType currentUserRole = memberRoles.get(currentUserId);
+        String currentUserRole = memberRoles.get(currentUserId);
 
         log.info("Created project '{}' ({}) in organization {}", saved.getName(), saved.getProjectKey(), orgId);
         return projectMapper.toProjectDetailResponse(saved, currentUserRole, buildTicketMetrics(saved.getId()));
@@ -272,14 +280,14 @@ public class ProjectServiceImpl implements ProjectService {
             project.getMembers().add(ProjectMember.builder()
                     .project(project)
                     .user(newLead)
-                    .projectRole(ProjectRoleType.PROJECT_ADMIN)
+                    .projectRole(ROLE_PROJECT_ADMIN)
                     .assignedBy(actorEmail)
                     .build());
         }
 
         Project saved = projectRepository.save(project);
         UUID currentUserId = SecurityContextUtil.requireCurrentUserId();
-        ProjectRoleType currentUserRole = saved.getMembers().stream()
+        String currentUserRole = saved.getMembers().stream()
                 .filter(m -> m.getUser().getId().equals(currentUserId))
                 .map(ProjectMember::getProjectRole)
                 .findFirst()
@@ -326,7 +334,7 @@ public class ProjectServiceImpl implements ProjectService {
 
     private ProjectDetailResponse mapDetailForCurrentUser(Project project) {
         UUID currentUserId = SecurityContextUtil.requireCurrentUserId();
-        ProjectRoleType currentUserRole = project.getMembers().stream()
+        String currentUserRole = project.getMembers().stream()
                 .filter(m -> m.getUser().getId().equals(currentUserId))
                 .map(ProjectMember::getProjectRole)
                 .findFirst()
@@ -350,6 +358,13 @@ public class ProjectServiceImpl implements ProjectService {
                 .build();
     }
 
+    private Role resolveProjectRole(UUID orgId, String roleCodeInput) {
+        String normalizedCode = roleCodeInput.trim().toUpperCase(Locale.ROOT);
+        return roleRepository.findByOrganizationIdAndScopeAndRoleCode(orgId, RoleScope.PROJECT, normalizedCode)
+                .or(() -> roleRepository.findByOrganizationIsNullAndScopeAndRoleCode(RoleScope.PROJECT, normalizedCode))
+                .orElseThrow(() -> new ResourceNotFoundException("Role", "roleCode", normalizedCode));
+    }
+
     private User resolveActiveOrgUser(UUID userId, UUID orgId) {
         User user = userRepository.findByIdAndOrganizationId(userId, orgId)
                 .orElseThrow(() -> new BusinessRuleException(
@@ -363,7 +378,7 @@ public class ProjectServiceImpl implements ProjectService {
         return user;
     }
 
-    private void validateDateRange(java.time.LocalDate startDate, java.time.LocalDate targetEndDate) {
+    private void validateDateRange(LocalDate startDate, LocalDate targetEndDate) {
         if (startDate != null && targetEndDate != null && targetEndDate.isBefore(startDate)) {
             throw new BusinessRuleException("PRJ-003", "Target end date cannot be earlier than start date");
         }

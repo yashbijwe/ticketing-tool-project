@@ -1,6 +1,5 @@
 package com.sumpositive.project.mapper;
 
-import com.sumpositive.common.enums.ProjectRoleType;
 import com.sumpositive.project.dto.response.ProjectCardResponse;
 import com.sumpositive.project.dto.response.ProjectDetailResponse;
 import com.sumpositive.project.dto.response.ProjectMemberResponse;
@@ -18,7 +17,7 @@ public class ProjectMapper {
 
     public ProjectCardResponse toProjectCardResponse(
             Project project,
-            ProjectRoleType currentUserRole,
+            String currentUserRole,
             long membersCount,
             long openTicketsCount,
             long totalTicketsCount) {
@@ -48,7 +47,7 @@ public class ProjectMapper {
 
     public ProjectDetailResponse toProjectDetailResponse(
             Project project,
-            ProjectRoleType currentUserRole,
+            String currentUserRole,
             ProjectDetailResponse.TicketMetricsDto ticketMetrics) {
         if (project == null) {
             return null;

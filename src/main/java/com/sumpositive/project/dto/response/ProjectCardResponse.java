@@ -1,16 +1,16 @@
 package com.sumpositive.project.dto.response;
 
-import com.sumpositive.common.enums.ProjectRoleType;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.UUID;
+
 import com.sumpositive.common.enums.ProjectStatus;
 import com.sumpositive.common.enums.TicketPriority;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.time.Instant;
-import java.time.LocalDate;
-import java.util.UUID;
 
 @Data
 @Builder
@@ -28,7 +28,7 @@ public class ProjectCardResponse {
     private String departmentName;
     private UUID leadUserId;
     private String leadFullName;
-    private ProjectRoleType currentUserRole;
+    private String currentUserRole;
     private long membersCount;
     private long openTicketsCount;
     private long totalTicketsCount;

@@ -2,7 +2,6 @@ package com.sumpositive.ticket.service;
 
 import com.sumpositive.common.constants.AppConstants;
 import com.sumpositive.common.constants.PermissionCodes;
-import com.sumpositive.common.enums.ProjectRoleType;
 import com.sumpositive.common.enums.ProjectStatus;
 import com.sumpositive.common.exception.BusinessRuleException;
 import com.sumpositive.common.exception.ResourceNotFoundException;
@@ -42,6 +41,7 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class TicketCollaborationServiceImpl implements TicketCollaborationService {
 
+    private static final String ROLE_PROJECT_ADMIN = "PROJECT_ADMIN";
     private static final long BYTES_PER_MB = 1024L * 1024L;
 
     private final TicketRepository ticketRepository;
@@ -129,7 +129,7 @@ public class TicketCollaborationServiceImpl implements TicketCollaborationServic
         boolean isAuthor = comment.getAuthor().getId().equals(currentUserId);
         boolean isOrgAdmin = SecurityContextUtil.hasAuthority(PermissionCodes.ORG_CREATE_PROJECT);
         boolean isProjectAdmin = projectMemberRepository.findByProjectIdAndUserId(ticket.getProject().getId(), currentUserId)
-                .map(pm -> pm.getProjectRole() == ProjectRoleType.PROJECT_ADMIN)
+                .map(pm -> ROLE_PROJECT_ADMIN.equals(pm.getProjectRole()))
                 .orElse(false);
 
         if (!isAuthor && !isOrgAdmin && !isProjectAdmin) {

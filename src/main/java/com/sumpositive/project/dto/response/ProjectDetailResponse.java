@@ -1,6 +1,6 @@
 package com.sumpositive.project.dto.response;
 
-import com.sumpositive.common.enums.ProjectRoleType;
+
 import com.sumpositive.common.enums.ProjectStatus;
 import com.sumpositive.common.enums.TicketPriority;
 import lombok.AllArgsConstructor;
@@ -33,7 +33,7 @@ public class ProjectDetailResponse {
     private UUID leadUserId;
     private String leadFullName;
     private String leadEmail;
-    private ProjectRoleType currentUserRole;
+    private String currentUserRole;
     private long ticketSequenceCounter;
     private TicketMetricsDto ticketMetrics;
     private List<ProjectMemberResponse> members;

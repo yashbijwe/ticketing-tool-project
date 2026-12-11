@@ -15,7 +15,6 @@ import com.sumpositive.accesscontrol.repository.UserOrgRoleRepository;
 import com.sumpositive.common.constants.AppConstants;
 import com.sumpositive.common.constants.PermissionCodes;
 import com.sumpositive.common.enums.OrgRoleType;
-import com.sumpositive.common.enums.ProjectRoleType;
 import com.sumpositive.common.enums.RoleScope;
 import com.sumpositive.common.exception.BusinessRuleException;
 import com.sumpositive.common.exception.ResourceNotFoundException;
@@ -46,6 +45,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AccessControlServiceImpl implements AccessControlService {
+
+    private static final String ROLE_PROJECT_ADMIN = "PROJECT_ADMIN";
 
     private final RoleRepository roleRepository;
     private final PermissionRepository permissionRepository;
@@ -205,6 +206,8 @@ public class AccessControlServiceImpl implements AccessControlService {
                 .orElseThrow(() -> new BusinessRuleException(
                         "BR-001", "User does not belong to this organization"));
 
+        Role resolvedRole = resolveProjectRole(orgId, request.getProjectRole());
+
         ProjectMember membership = projectMemberRepository
                 .findByProjectIdAndUserId(projectId, request.getUserId())
                 .orElseGet(() -> ProjectMember.builder()
@@ -212,11 +215,11 @@ public class AccessControlServiceImpl implements AccessControlService {
                         .user(memberUser)
                         .build());
 
-        membership.setProjectRole(request.getProjectRole());
+        membership.setProjectRole(resolvedRole.getRoleCode());
         membership.setAssignedBy(actorEmail);
         projectMemberRepository.save(membership);
         log.info("Assigned project role {} to user {} on project {}",
-                request.getProjectRole(), memberUser.getEmail(), project.getProjectKey());
+                resolvedRole.getRoleCode(), memberUser.getEmail(), project.getProjectKey());
     }
 
     @Override
@@ -230,7 +233,7 @@ public class AccessControlServiceImpl implements AccessControlService {
         ProjectMember membership = projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("ProjectMember", "userId", userId));
 
-        if (membership.getProjectRole() == ProjectRoleType.PROJECT_ADMIN) {
+        if (ROLE_PROJECT_ADMIN.equals(membership.getProjectRole())) {
             throw new BusinessRuleException(
                     "BR-007", "Cannot revoke membership of a project admin; reassign role first");
         }
@@ -294,21 +297,29 @@ public class AccessControlServiceImpl implements AccessControlService {
                 .build();
     }
 
-    private Set<String> resolveDefaultProjectPermissions(UUID orgId, ProjectRoleType projectRole) {
-        if (projectRole == null) {
+    private Role resolveProjectRole(UUID orgId, String roleCodeInput) {
+        String normalizedCode = roleCodeInput.trim().toUpperCase(Locale.ROOT);
+        return roleRepository.findByOrganizationIdAndScopeAndRoleCode(orgId, RoleScope.PROJECT, normalizedCode)
+                .or(() -> roleRepository.findByOrganizationIsNullAndScopeAndRoleCode(RoleScope.PROJECT, normalizedCode))
+                .orElseThrow(() -> new ResourceNotFoundException("Role", "roleCode", normalizedCode));
+    }
+
+    private Set<String> resolveDefaultProjectPermissions(UUID orgId, String projectRoleCode) {
+        if (projectRoleCode == null) {
             return Set.of();
         }
+        String normalizedCode = projectRoleCode.trim().toUpperCase(Locale.ROOT);
         return roleRepository.findByScopeAndRoleCodeAndOrganizationWithPermissions(
-                        RoleScope.PROJECT, projectRole.name(), orgId)
+                        RoleScope.PROJECT, normalizedCode, orgId)
                 .<Set<String>>map(role -> role.getRolePermissions().stream()
                         .map(rp -> rp.getPermission().getCode())
                         .collect(Collectors.toCollection(LinkedHashSet::new)))
-                .orElseGet(() -> fallbackProjectPermissions(projectRole));
+                .orElseGet(() -> fallbackProjectPermissions(normalizedCode));
     }
 
-    private Set<String> fallbackProjectPermissions(ProjectRoleType projectRole) {
-        return switch (projectRole) {
-            case PROJECT_ADMIN, PROJECT_MANAGER -> Set.of(
+    private Set<String> fallbackProjectPermissions(String roleCode) {
+        return switch (roleCode) {
+            case "PROJECT_ADMIN", "PROJECT_MANAGER" -> Set.of(
                     PermissionCodes.PROJECT_VIEW,
                     PermissionCodes.PROJECT_EDIT_SETTINGS,
                     PermissionCodes.PROJECT_MANAGE_MEMBERS,
@@ -320,7 +331,7 @@ public class AccessControlServiceImpl implements AccessControlService {
                     PermissionCodes.TICKET_ASSIGN,
                     PermissionCodes.TICKET_CHANGE_STATUS
             );
-            case SCRUM_MASTER, PRODUCT_OWNER, TECHNICAL_LEAD, RELEASE_MANAGER -> Set.of(
+            case "SCRUM_MASTER", "PRODUCT_OWNER", "TECHNICAL_LEAD", "RELEASE_MANAGER" -> Set.of(
                     PermissionCodes.PROJECT_VIEW,
                     PermissionCodes.TICKET_VIEW,
                     PermissionCodes.TICKET_CREATE,
@@ -329,7 +340,7 @@ public class AccessControlServiceImpl implements AccessControlService {
                     PermissionCodes.TICKET_CHANGE_STATUS,
                     PermissionCodes.TICKET_REVIEW
             );
-            case BUSINESS_ANALYST, DEVELOPER, QA_ENGINEER, DEVOPS_ENGINEER, UI_UX_DESIGNER -> Set.of(
+            case "BUSINESS_ANALYST", "DEVELOPER", "QA_ENGINEER", "DEVOPS_ENGINEER", "UI_UX_DESIGNER" -> Set.of(
                     PermissionCodes.PROJECT_VIEW,
                     PermissionCodes.TICKET_VIEW,
                     PermissionCodes.TICKET_CREATE,
@@ -338,7 +349,7 @@ public class AccessControlServiceImpl implements AccessControlService {
                     PermissionCodes.TICKET_CHANGE_STATUS,
                     PermissionCodes.TICKET_QA_VERIFY
             );
-            case TECHNICAL_REVIEWER, VIEWER, STAKEHOLDER -> Set.of(
+            default -> Set.of(
                     PermissionCodes.PROJECT_VIEW,
                     PermissionCodes.TICKET_VIEW
             );

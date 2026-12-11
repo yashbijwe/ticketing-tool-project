@@ -1,11 +1,8 @@
 package com.sumpositive.project.entity;
 
-import com.sumpositive.common.enums.ProjectRoleType;
 import com.sumpositive.user.entity.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -57,9 +54,8 @@ public class ProjectMember {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "project_role", nullable = false, length = 30)
-    private ProjectRoleType projectRole;
+    @Column(name = "project_role", nullable = false, length = 40)
+    private String projectRole;
 
     @Column(name = "assigned_by", nullable = false, length = 150)
     private String assignedBy;

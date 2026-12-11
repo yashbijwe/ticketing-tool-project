@@ -5,7 +5,6 @@ import com.sumpositive.accesscontrol.entity.UserOrgRole;
 import com.sumpositive.accesscontrol.repository.RoleRepository;
 import com.sumpositive.accesscontrol.repository.UserOrgRoleRepository;
 import com.sumpositive.common.enums.OrgRoleType;
-import com.sumpositive.common.enums.ProjectRoleType;
 import com.sumpositive.common.enums.RoleScope;
 import com.sumpositive.common.enums.UserStatus;
 import com.sumpositive.project.entity.Project;
@@ -62,8 +61,8 @@ public class PermissionEvaluatorServiceImpl implements PermissionEvaluatorServic
             if (projectOpt.isPresent()) {
                 projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
                         .map(ProjectMember::getProjectRole)
-                        .ifPresent(projectRole -> effectivePermissions.addAll(
-                                loadProjectRolePermissions(organizationId, projectRole)));
+                        .ifPresent(projectRoleCode -> effectivePermissions.addAll(
+                                loadProjectRolePermissions(organizationId, projectRoleCode)));
             }
         }
 
@@ -121,9 +120,13 @@ public class PermissionEvaluatorServiceImpl implements PermissionEvaluatorServic
         return resolveEffectivePermissions(userId, organizationId, projectId).contains(normalizedCode);
     }
 
-    private Set<String> loadProjectRolePermissions(UUID organizationId, ProjectRoleType projectRole) {
+    private Set<String> loadProjectRolePermissions(UUID organizationId, String projectRoleCode) {
+        if (!StringUtils.hasText(projectRoleCode)) {
+            return Collections.emptySet();
+        }
+        String normalizedCode = projectRoleCode.trim().toUpperCase(Locale.ROOT);
         return roleRepository.findByScopeAndRoleCodeAndOrganizationWithPermissions(
-                        RoleScope.PROJECT, projectRole.name(), organizationId)
+                        RoleScope.PROJECT, normalizedCode, organizationId)
                 .map(this::extractPermissionCodes)
                 .orElseGet(Collections::emptySet);
     }
@@ -136,4 +139,4 @@ public class PermissionEvaluatorServiceImpl implements PermissionEvaluatorServic
                 .map(rp -> rp.getPermission().getCode().toUpperCase(Locale.ROOT))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
-}
+} 

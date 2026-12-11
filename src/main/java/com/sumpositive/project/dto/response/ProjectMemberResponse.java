@@ -1,6 +1,6 @@
 package com.sumpositive.project.dto.response;
 
-import com.sumpositive.common.enums.ProjectRoleType;
+
 import com.sumpositive.common.enums.UserStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -23,7 +23,7 @@ public class ProjectMemberResponse {
     private String jobTitle;
     private String departmentName;
     private UserStatus userStatus;
-    private ProjectRoleType projectRole;
+    private String projectRole;
     private boolean projectLead;
     private Instant assignedAt;
 }

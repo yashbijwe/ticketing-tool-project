@@ -1,8 +1,10 @@
 package com.sumpositive.project.service;
 
+import com.sumpositive.accesscontrol.entity.Role;
+import com.sumpositive.accesscontrol.repository.RoleRepository;
 import com.sumpositive.common.constants.AppConstants;
-import com.sumpositive.common.enums.ProjectRoleType;
 import com.sumpositive.common.enums.ProjectStatus;
+import com.sumpositive.common.enums.RoleScope;
 import com.sumpositive.common.enums.UserStatus;
 import com.sumpositive.common.exception.BusinessRuleException;
 import com.sumpositive.common.exception.DuplicateResourceException;
@@ -24,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Slf4j
@@ -32,9 +35,12 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class ProjectMemberServiceImpl implements ProjectMemberService {
 
+    private static final String ROLE_PROJECT_ADMIN = "PROJECT_ADMIN";
+
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
     private final UserRepository userRepository;
+    private final RoleRepository roleRepository;
     private final ProjectMapper projectMapper;
 
     @Override
@@ -74,19 +80,20 @@ public class ProjectMemberServiceImpl implements ProjectMemberService {
                     "Only ACTIVE organization members can be added to a project");
         }
 
+        Role resolvedRole = resolveProjectRole(orgId, request.getProjectRole());
         String actorEmail = SecurityContextUtil.getCurrentUserEmail().orElse(AppConstants.SYSTEM_ACTOR);
 
         ProjectMember member = ProjectMember.builder()
                 .project(project)
                 .user(targetUser)
-                .projectRole(request.getProjectRole())
+                .projectRole(resolvedRole.getRoleCode())
                 .assignedBy(actorEmail)
                 .build();
 
         ProjectMember saved = projectMemberRepository.save(member);
         UUID leadUserId = project.getLeadUser() != null ? project.getLeadUser().getId() : null;
 
-        log.info("Added user {} to project {} with role {}", targetUser.getId(), projectId, request.getProjectRole());
+        log.info("Added user {} to project {} with role {}", targetUser.getId(), projectId, resolvedRole.getRoleCode());
         return projectMapper.toProjectMemberResponse(saved, leadUserId);
     }
 
@@ -105,11 +112,13 @@ public class ProjectMemberServiceImpl implements ProjectMemberService {
         ProjectMember member = projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("ProjectMember", "userId", userId));
 
+        Role newRole = resolveProjectRole(orgId, request.getProjectRole());
+
         // BR-007: Enforce minimum one PROJECT_ADMIN per project
-        if (member.getProjectRole() == ProjectRoleType.PROJECT_ADMIN
-                && request.getProjectRole() != ProjectRoleType.PROJECT_ADMIN) {
+        if (ROLE_PROJECT_ADMIN.equals(member.getProjectRole())
+                && !ROLE_PROJECT_ADMIN.equals(newRole.getRoleCode())) {
             long adminCount = projectMemberRepository.countByProjectIdAndProjectRole(
-                    projectId, ProjectRoleType.PROJECT_ADMIN);
+                    projectId, ROLE_PROJECT_ADMIN);
             if (adminCount <= 1) {
                 throw new BusinessRuleException(
                         "BR-007",
@@ -117,13 +126,13 @@ public class ProjectMemberServiceImpl implements ProjectMemberService {
             }
         }
 
-        member.setProjectRole(request.getProjectRole());
+        member.setProjectRole(newRole.getRoleCode());
         member.setAssignedBy(SecurityContextUtil.getCurrentUserEmail().orElse(AppConstants.SYSTEM_ACTOR));
 
         ProjectMember saved = projectMemberRepository.save(member);
         UUID leadUserId = project.getLeadUser() != null ? project.getLeadUser().getId() : null;
 
-        log.info("Updated project role for user {} in project {} to {}", userId, projectId, request.getProjectRole());
+        log.info("Updated project role for user {} in project {} to {}", userId, projectId, newRole.getRoleCode());
         return projectMapper.toProjectMemberResponse(saved, leadUserId);
     }
 
@@ -147,9 +156,9 @@ public class ProjectMemberServiceImpl implements ProjectMemberService {
         }
 
         // BR-007: Enforce minimum one PROJECT_ADMIN per project
-        if (member.getProjectRole() == ProjectRoleType.PROJECT_ADMIN) {
+        if (ROLE_PROJECT_ADMIN.equals(member.getProjectRole())) {
             long adminCount = projectMemberRepository.countByProjectIdAndProjectRole(
-                    projectId, ProjectRoleType.PROJECT_ADMIN);
+                    projectId, ROLE_PROJECT_ADMIN);
             if (adminCount <= 1) {
                 throw new BusinessRuleException(
                         "BR-007",
@@ -159,6 +168,13 @@ public class ProjectMemberServiceImpl implements ProjectMemberService {
 
         projectMemberRepository.delete(member);
         log.info("Removed user {} from project {}", userId, projectId);
+    }
+
+    private Role resolveProjectRole(UUID orgId, String roleCodeInput) {
+        String normalizedCode = roleCodeInput.trim().toUpperCase(Locale.ROOT);
+        return roleRepository.findByOrganizationIdAndScopeAndRoleCode(orgId, RoleScope.PROJECT, normalizedCode)
+                .or(() -> roleRepository.findByOrganizationIsNullAndScopeAndRoleCode(RoleScope.PROJECT, normalizedCode))
+                .orElseThrow(() -> new ResourceNotFoundException("Role", "roleCode", normalizedCode));
     }
 
     private void ensureProjectIsActive(Project project) {

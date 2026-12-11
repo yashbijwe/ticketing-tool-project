@@ -1,7 +1,6 @@
 package com.sumpositive.accesscontrol.dto.response;
 
 import com.sumpositive.common.enums.OrgRoleType;
-import com.sumpositive.common.enums.ProjectRoleType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -34,7 +33,7 @@ public class EffectivePermissionsResponse {
         private UUID projectId;
         private String projectKey;
         private String projectName;
-        private ProjectRoleType projectRole;
+        private String projectRole;
         private Set<String> effectiveProjectPermissions;
     }
 }

@@ -1,7 +1,6 @@
 package com.sumpositive.user.dto.response;
 
 import com.sumpositive.common.enums.OrgRoleType;
-import com.sumpositive.common.enums.ProjectRoleType;
 import com.sumpositive.common.enums.UserStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -53,6 +52,6 @@ public class UserDetailResponse {
         private UUID projectId;
         private String projectKey;
         private String projectName;
-        private ProjectRoleType projectRole;
+        private String projectRole;
     }
 }

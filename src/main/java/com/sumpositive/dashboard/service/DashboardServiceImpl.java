@@ -1,7 +1,6 @@
 package com.sumpositive.dashboard.service;
 
 import com.sumpositive.common.constants.PermissionCodes;
-import com.sumpositive.common.enums.ProjectRoleType;
 import com.sumpositive.common.enums.ProjectStatus;
 import com.sumpositive.common.enums.TicketPriority;
 import com.sumpositive.common.enums.TicketStatus;
@@ -45,6 +44,8 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class DashboardServiceImpl implements DashboardService {
 
+    private static final String ROLE_PROJECT_ADMIN = "PROJECT_ADMIN";
+    private static final String ROLE_PROJECT_MANAGER = "PROJECT_MANAGER";
     private static final int FOCUS_TICKETS_LIMIT = 10;
     private static final int UPCOMING_DEADLINES_LIMIT = 10;
     private static final int OPEN_SUPPORT_REQUESTS_LIMIT = 5;
@@ -244,8 +245,8 @@ public class DashboardServiceImpl implements DashboardService {
         String leadFullName = project.getLeadUser() != null ? project.getLeadUser().getFullName() : null;
         for (ProjectMember member : members) {
             User memberUser = member.getUser();
-            if (leadFullName == null && (member.getProjectRole() == ProjectRoleType.PROJECT_ADMIN
-                    || member.getProjectRole() == ProjectRoleType.PROJECT_MANAGER)) {
+            if (leadFullName == null && (ROLE_PROJECT_ADMIN.equals(member.getProjectRole())
+                    || ROLE_PROJECT_MANAGER.equals(member.getProjectRole()))) {
                 leadFullName = memberUser.getFullName();
             }
             long[] stats = workloadMap.getOrDefault(memberUser.getId(), new long[]{0L, 0L, 0L, 0L});

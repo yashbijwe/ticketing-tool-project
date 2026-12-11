@@ -1,21 +1,21 @@
 package com.sumpositive.dashboard.dto.response;
 
-import com.sumpositive.common.enums.ProjectRoleType;
-import com.sumpositive.common.enums.ProjectStatus;
-import com.sumpositive.common.enums.SupportStatus;
-import com.sumpositive.common.enums.TicketPriority;
-import com.sumpositive.common.enums.TicketStatus;
-import com.sumpositive.common.enums.TicketType;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+
+import com.sumpositive.common.enums.ProjectStatus;
+import com.sumpositive.common.enums.SupportStatus;
+import com.sumpositive.common.enums.TicketPriority;
+import com.sumpositive.common.enums.TicketStatus;
+import com.sumpositive.common.enums.TicketType;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
 @Data
 @Builder
@@ -94,7 +94,7 @@ public class MyWorkDashboardResponse {
         private String projectKey;
         private String name;
         private ProjectStatus status;
-        private ProjectRoleType myRole;
+        private String myRole;
         private long myOpenTicketsCount;
         private long totalOpenTicketsCount;
     }

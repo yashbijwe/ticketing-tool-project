@@ -1,7 +1,6 @@
 package com.sumpositive.project.dto.request;
 
-import com.sumpositive.common.enums.ProjectRoleType;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -13,6 +12,6 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class UpdateProjectMemberRoleRequest {
 
-    @NotNull(message = "Project role is required")
-    private ProjectRoleType projectRole;
+    @NotBlank(message = "Project role is required")
+    private String projectRole;
 }
