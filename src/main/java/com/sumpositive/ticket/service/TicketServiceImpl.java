@@ -21,6 +21,7 @@ import com.sumpositive.ticket.dto.request.UpdateTicketRequest;
 import com.sumpositive.ticket.dto.response.TicketDetailResponse;
 import com.sumpositive.ticket.dto.response.TicketSummaryResponse;
 import com.sumpositive.ticket.entity.Ticket;
+import com.sumpositive.ticket.entity.TicketAttachment;
 import com.sumpositive.ticket.entity.TicketComment;
 import com.sumpositive.ticket.entity.TicketWatcher;
 import com.sumpositive.ticket.mapper.TicketMapper;
@@ -354,8 +355,14 @@ public class TicketServiceImpl implements TicketService {
     }
 
     private TicketDetailResponse buildTicketDetail(Ticket ticket, UUID currentUserId) {
-        ticket.setComments(ticketCommentRepository.findAllByTicketIdWithAuthor(ticket.getId()));
-        ticket.setAttachments(ticketAttachmentRepository.findAllByTicketIdWithUploader(ticket.getId()));
+        List<TicketComment> comments = ticketCommentRepository.findAllByTicketIdWithAuthor(ticket.getId());
+        List<TicketAttachment> attachments = ticketAttachmentRepository.findAllByTicketIdWithUploader(ticket.getId());
+
+        ticket.getComments().clear();
+        ticket.getComments().addAll(comments);
+
+        ticket.getAttachments().clear();
+        ticket.getAttachments().addAll(attachments);
 
         boolean watched = ticketWatcherRepository.existsByTicketIdAndUserId(ticket.getId(), currentUserId);
         long watchersCount = ticketWatcherRepository.countByTicketId(ticket.getId());

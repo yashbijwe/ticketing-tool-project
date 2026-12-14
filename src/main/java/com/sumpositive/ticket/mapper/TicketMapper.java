@@ -58,20 +58,39 @@ public class TicketMapper {
         if (ticket == null) {
             return null;
         }
+        return toTicketDetailResponse(
+                ticket,
+                ticket.getComments(),
+                ticket.getAttachments(),
+                watchedByCurrentUser,
+                watchersCount,
+                activities);
+    }
+
+    public TicketDetailResponse toTicketDetailResponse(
+            Ticket ticket,
+            List<TicketComment> comments,
+            List<TicketAttachment> attachments,
+            boolean watchedByCurrentUser,
+            long watchersCount,
+            List<TicketDetailResponse.ActivityDto> activities) {
+        if (ticket == null) {
+            return null;
+        }
 
         Set<String> labelSet = ticket.getLabels() == null
                 ? Collections.emptySet()
                 : new LinkedHashSet<>(ticket.getLabels());
 
-        List<TicketDetailResponse.CommentDto> commentDtos = ticket.getComments() == null
+        List<TicketDetailResponse.CommentDto> commentDtos = comments == null
                 ? List.of()
-                : ticket.getComments().stream()
+                : comments.stream()
                         .map(this::toCommentDto)
                         .toList();
 
-        List<TicketDetailResponse.AttachmentDto> attachmentDtos = ticket.getAttachments() == null
+        List<TicketDetailResponse.AttachmentDto> attachmentDtos = attachments == null
                 ? List.of()
-                : ticket.getAttachments().stream()
+                : attachments.stream()
                         .map(this::toAttachmentDto)
                         .toList();
 
