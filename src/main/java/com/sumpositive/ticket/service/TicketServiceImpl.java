@@ -358,16 +358,10 @@ public class TicketServiceImpl implements TicketService {
         List<TicketComment> comments = ticketCommentRepository.findAllByTicketIdWithAuthor(ticket.getId());
         List<TicketAttachment> attachments = ticketAttachmentRepository.findAllByTicketIdWithUploader(ticket.getId());
 
-        ticket.getComments().clear();
-        ticket.getComments().addAll(comments);
-
-        ticket.getAttachments().clear();
-        ticket.getAttachments().addAll(attachments);
-
         boolean watched = ticketWatcherRepository.existsByTicketIdAndUserId(ticket.getId(), currentUserId);
         long watchersCount = ticketWatcherRepository.countByTicketId(ticket.getId());
 
-        return ticketMapper.toTicketDetailResponse(ticket, watched, watchersCount, List.of());
+        return ticketMapper.toTicketDetailResponse(ticket, comments, attachments, watched, watchersCount, List.of());
     }
 
     private User resolveProjectAssignee(UUID assigneeUserId, UUID projectId, UUID orgId) {
