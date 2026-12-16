@@ -13,7 +13,7 @@ public interface AccessControlService {
 
     RoleMatrixResponse getOrganizationRoleMatrix();
 
-    RoleMatrixResponse updateOrganizationRolePermissions(OrgRoleType orgRole, UpdateRolePermissionsRequest request);
+    RoleMatrixResponse updateOrganizationRolePermissions(String orgRole, UpdateRolePermissionsRequest request);
 
     void assignOrganizationRole(UUID userId, AssignOrgRoleRequest request);
 

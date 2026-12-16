@@ -8,7 +8,6 @@ import com.sumpositive.accesscontrol.dto.response.RoleMatrixResponse;
 import com.sumpositive.accesscontrol.service.AccessControlService;
 import com.sumpositive.common.constants.AppConstants;
 import com.sumpositive.common.constants.PermissionCodes;
-import com.sumpositive.common.enums.OrgRoleType;
 import com.sumpositive.common.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -25,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Locale;
 import java.util.UUID;
 
 @RestController
@@ -47,9 +47,10 @@ public class RoleController {
     @PreAuthorize("hasAuthority('" + PermissionCodes.ORG_MANAGE_ROLES + "')")
     @Operation(summary = "Update customizable permission codes for an organization role")
     public ResponseEntity<ApiResponse<RoleMatrixResponse>> updateOrganizationRolePermissions(
-            @PathVariable OrgRoleType orgRole,
+            @PathVariable String orgRole,
             @Valid @RequestBody UpdateRolePermissionsRequest request) {
-        RoleMatrixResponse updatedMatrix = accessControlService.updateOrganizationRolePermissions(orgRole, request);
+        String normalizedRoleCode = orgRole.trim().toUpperCase(Locale.ROOT);
+        RoleMatrixResponse updatedMatrix = accessControlService.updateOrganizationRolePermissions(normalizedRoleCode, request);
         return ResponseEntity.ok(ApiResponse.success("Role permissions updated", updatedMatrix));
     }
 

@@ -32,10 +32,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -94,14 +94,16 @@ public class UserServiceImpl implements UserService {
                 pageable);
 
         List<UUID> userIds = userPage.getContent().stream().map(User::getId).toList();
-        Map<UUID, OrgRoleType> roleByUserId = userIds.isEmpty()
-                ? Map.of()
-                : userOrgRoleRepository.findAllByOrganizationIdAndUserIdIn(orgId, userIds)
-                        .stream()
-                        .collect(Collectors.toMap(
-                                assignment -> assignment.getUser().getId(),
-                                assignment -> toOrgRoleType(assignment.getRole().getRoleCode()),
-                                (existing, replacement) -> existing));
+        Map<UUID, OrgRoleType> roleByUserId = new HashMap<>();
+        if (!userIds.isEmpty()) {
+            for (UserOrgRole assignment : userOrgRoleRepository.findAllByOrganizationIdAndUserIdIn(orgId, userIds)) {
+                if (assignment.getUser() != null && assignment.getUser().getId() != null && assignment.getRole() != null) {
+                    roleByUserId.putIfAbsent(
+                            assignment.getUser().getId(),
+                            toOrgRoleType(assignment.getRole().getRoleCode()));
+                }
+            }
+        }
 
         Page<UserSummaryResponse> mappedPage = userPage.map(user ->
                 userMapper.toUserSummaryResponse(user, roleByUserId.get(user.getId())));

@@ -101,19 +101,20 @@ public class AccessControlServiceImpl implements AccessControlService {
     @Override
     @Transactional
     public RoleMatrixResponse updateOrganizationRolePermissions(
-            OrgRoleType orgRole,
+            String orgRole,
             UpdateRolePermissionsRequest request) {
         UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
+        String normalizedRoleCode = orgRole == null ? "" : orgRole.trim().toUpperCase(Locale.ROOT);
 
-        if (orgRole == OrgRoleType.ORG_ADMIN) {
+        if (OrgRoleType.ORG_ADMIN.name().equals(normalizedRoleCode)) {
             throw new BusinessRuleException(
                     "RBAC-001",
                     "ORG_ADMIN retains full organization privileges and cannot be restricted");
         }
 
         Role role = roleRepository.findByScopeAndRoleCodeAndOrganizationWithPermissions(
-                        RoleScope.ORGANIZATION, orgRole.name(), orgId)
-                .orElseThrow(() -> new ResourceNotFoundException("Role", "roleCode", orgRole.name()));
+                        RoleScope.ORGANIZATION, normalizedRoleCode, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Role", "roleCode", normalizedRoleCode));
 
         Set<String> normalizedCodes = request.getPermissions().stream()
                 .map(code -> code.trim().toUpperCase(Locale.ROOT))
@@ -150,7 +151,7 @@ public class AccessControlServiceImpl implements AccessControlService {
 
         roleRepository.save(role);
         log.info("Updated permissions for role {} in organization {} ({} permissions granted)",
-                orgRole, orgId, matchedPermissions.size());
+                normalizedRoleCode, orgId, matchedPermissions.size());
 
         return getOrganizationRoleMatrix();
     }
