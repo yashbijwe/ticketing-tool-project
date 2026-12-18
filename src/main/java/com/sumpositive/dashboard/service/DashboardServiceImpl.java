@@ -129,21 +129,21 @@ public class DashboardServiceImpl implements DashboardService {
                 })
                 .toList();
 
-        List<MyWorkDashboardResponse.AssignedTicketItemDto> focusTickets = dashboardQueryRepository
-                .findUserFocusTickets(orgId, currentUserId, FOCUS_TICKETS_LIMIT)
-                .stream()
-                .filter(t -> effectiveFilter.getProjectId() == null
-                        || t.getProject().getId().equals(effectiveFilter.getProjectId()))
-                .map(t -> toAssignedTicketItem(t, today))
-                .toList();
+        List<MyWorkDashboardResponse.AssignedTicketItemDto> focusTickets = effectiveFilter.getProjectId() == null
+                ? List.of()
+                : dashboardQueryRepository.findUserFocusTickets(
+                        orgId, currentUserId, effectiveFilter.getProjectId(), FOCUS_TICKETS_LIMIT)
+                        .stream()
+                        .map(t -> toAssignedTicketItem(t, today))
+                        .toList();
 
-        List<MyWorkDashboardResponse.UpcomingDeadlineDto> upcomingDeadlines = dashboardQueryRepository
-                .findUserUpcomingDeadlines(orgId, currentUserId, sevenDaysOut, UPCOMING_DEADLINES_LIMIT)
-                .stream()
-                .filter(t -> effectiveFilter.getProjectId() == null
-                        || t.getProject().getId().equals(effectiveFilter.getProjectId()))
-                .map(t -> toUpcomingDeadline(t, today))
-                .toList();
+        List<MyWorkDashboardResponse.UpcomingDeadlineDto> upcomingDeadlines = effectiveFilter.getProjectId() == null
+                ? List.of()
+                : dashboardQueryRepository.findUserUpcomingDeadlines(
+                        orgId, currentUserId, effectiveFilter.getProjectId(), sevenDaysOut, UPCOMING_DEADLINES_LIMIT)
+                        .stream()
+                        .map(t -> toUpcomingDeadline(t, today))
+                        .toList();
 
         List<SupportRequest> openSupport = dashboardQueryRepository
                 .findUserOpenSupportRequests(orgId, currentUserId, OPEN_SUPPORT_REQUESTS_LIMIT);

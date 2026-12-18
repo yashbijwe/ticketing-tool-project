@@ -48,8 +48,8 @@ public class TicketCollaborationController {
     }
 
     @PostMapping("/comments")
-    @PreAuthorize("hasAuthority('" + PermissionCodes.TICKET_VIEW + "')")
-    @Operation(summary = "Add a new comment (public or internal note) to a ticket")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Add a comment to a ticket accessible to the current project member")
     public ResponseEntity<ApiResponse<TicketCommentResponse>> addComment(
             @PathVariable UUID ticketId,
             @Valid @RequestBody AddTicketCommentRequest request) {

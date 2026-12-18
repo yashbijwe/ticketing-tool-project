@@ -112,12 +112,49 @@ public class PermissionEvaluatorServiceImpl implements PermissionEvaluatorServic
         UUID organizationId = projectOpt.get().getOrganization().getId();
         String normalizedCode = permissionCode.trim().toUpperCase(Locale.ROOT);
 
-        // ORG_ADMIN has implicit project-level permissions within their organization
+        Optional<UserOrgRole> organizationRole = userOrgRoleRepository
+                .findByOrganizationIdAndUserIdWithPermissions(organizationId, userId);
+        if (organizationRole.isEmpty()) {
+            return false;
+        }
+
+        // Organization administrators retain their existing organization-wide project access.
+        if (OrgRoleType.ORG_ADMIN.name().equalsIgnoreCase(organizationRole.get().getRole().getRoleCode())) {
+            return hasOrganizationPermission(userId, organizationId, normalizedCode);
+        }
+
+        if (projectMemberRepository.findByProjectIdAndUserId(projectId, userId).isEmpty()) {
+            return false;
+        }
+        return resolveEffectivePermissions(userId, organizationId, projectId).contains(normalizedCode);
+    }
+
+    @Override
+    public boolean hasAssignedProjectPermission(UUID userId, UUID projectId, String permissionCode) {
+        if (userId == null || projectId == null || !StringUtils.hasText(permissionCode)) {
+            return false;
+        }
+
+        Optional<Project> projectOpt = projectRepository.findById(projectId);
+        if (projectOpt.isEmpty()) {
+            return false;
+        }
+        UUID organizationId = projectOpt.get().getOrganization().getId();
+        Optional<User> userOpt = userRepository.findByIdAndOrganizationId(userId, organizationId);
+        if (userOpt.isEmpty() || userOpt.get().getStatus() != UserStatus.ACTIVE) {
+            return false;
+        }
+
+        Optional<ProjectMember> membership = projectMemberRepository.findByProjectIdAndUserId(projectId, userId);
+        if (membership.isEmpty()) {
+            return false;
+        }
+
+        String normalizedCode = permissionCode.trim().toUpperCase(Locale.ROOT);
         if (hasOrganizationPermission(userId, organizationId, normalizedCode)) {
             return true;
         }
-
-        return resolveEffectivePermissions(userId, organizationId, projectId).contains(normalizedCode);
+        return loadProjectRolePermissions(organizationId, membership.get().getProjectRole()).contains(normalizedCode);
     }
 
     private Set<String> loadProjectRolePermissions(UUID organizationId, String projectRoleCode) {

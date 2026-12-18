@@ -1,5 +1,6 @@
 package com.sumpositive.ticket.service;
 
+import com.sumpositive.accesscontrol.service.PermissionEvaluatorService;
 import com.sumpositive.common.constants.AppConstants;
 import com.sumpositive.common.constants.PermissionCodes;
 import com.sumpositive.common.enums.ProjectStatus;
@@ -28,6 +29,7 @@ import com.sumpositive.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
@@ -49,6 +51,7 @@ public class TicketCollaborationServiceImpl implements TicketCollaborationServic
     private final TicketAttachmentRepository ticketAttachmentRepository;
     private final TicketWatcherRepository ticketWatcherRepository;
     private final ProjectMemberRepository projectMemberRepository;
+    private final PermissionEvaluatorService permissionEvaluator;
     private final UserRepository userRepository;
 
     @Override
@@ -248,9 +251,9 @@ public class TicketCollaborationServiceImpl implements TicketCollaborationServic
         Ticket ticket = ticketRepository.findByIdAndOrganizationIdAndDeletedFalse(ticketId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
 
-        boolean canViewAllOrgProjects = SecurityContextUtil.hasAuthority(PermissionCodes.ORG_CREATE_PROJECT);
-        if (!canViewAllOrgProjects && !projectMemberRepository.existsByProjectIdAndUserId(ticket.getProject().getId(), userId)) {
-            throw new BusinessRuleException("BR-005", "You do not have access to this project");
+        if (!permissionEvaluator.hasAssignedProjectPermission(
+                userId, ticket.getProject().getId(), PermissionCodes.TICKET_VIEW)) {
+            throw new AccessDeniedException("You do not have TICKET_VIEW permission for this project");
         }
         return ticket;
     }

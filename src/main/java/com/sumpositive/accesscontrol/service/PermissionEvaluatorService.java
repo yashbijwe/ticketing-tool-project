@@ -10,4 +10,6 @@ public interface PermissionEvaluatorService {
     boolean hasOrganizationPermission(UUID userId, UUID organizationId, String permissionCode);
 
     boolean hasProjectPermission(UUID userId, UUID projectId, String permissionCode);
+
+    boolean hasAssignedProjectPermission(UUID userId, UUID projectId, String permissionCode);
 }

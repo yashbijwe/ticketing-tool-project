@@ -1,11 +1,15 @@
 package com.sumpositive.project.service;
 
+import com.sumpositive.accesscontrol.service.PermissionEvaluatorService;
 import com.sumpositive.accesscontrol.entity.Role;
 import com.sumpositive.accesscontrol.repository.RoleRepository;
 import com.sumpositive.common.constants.AppConstants;
+import com.sumpositive.common.constants.PermissionCodes;
+import com.sumpositive.common.enums.PermissionScope;
 import com.sumpositive.common.enums.ProjectStatus;
 import com.sumpositive.common.enums.RoleScope;
 import com.sumpositive.common.enums.UserStatus;
+import com.sumpositive.common.exception.AccessDeniedOperationException;
 import com.sumpositive.common.exception.BusinessRuleException;
 import com.sumpositive.common.exception.DuplicateResourceException;
 import com.sumpositive.common.exception.ResourceNotFoundException;
@@ -39,6 +43,7 @@ public class ProjectMemberServiceImpl implements ProjectMemberService {
 
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
+    private final PermissionEvaluatorService permissionEvaluator;
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final ProjectMapper projectMapper;
@@ -60,6 +65,8 @@ public class ProjectMemberServiceImpl implements ProjectMemberService {
     @Transactional
     public ProjectMemberResponse addProjectMember(UUID projectId, AddProjectMemberRequest request) {
         UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
+        requireMemberManagementPermission(projectId);
+        requireRoleAssignmentPermission(projectId);
         Project project = projectRepository.findByIdAndOrganizationId(projectId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project", "id", projectId));
 
@@ -104,6 +111,7 @@ public class ProjectMemberServiceImpl implements ProjectMemberService {
             UUID userId,
             UpdateProjectMemberRoleRequest request) {
         UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
+            requireRoleAssignmentPermission(projectId);
         Project project = projectRepository.findByIdAndOrganizationId(projectId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project", "id", projectId));
 
@@ -140,6 +148,7 @@ public class ProjectMemberServiceImpl implements ProjectMemberService {
     @Transactional
     public void removeProjectMember(UUID projectId, UUID userId) {
         UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
+        requireMemberManagementPermission(projectId);
         Project project = projectRepository.findByIdAndOrganizationId(projectId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project", "id", projectId));
 
@@ -168,6 +177,26 @@ public class ProjectMemberServiceImpl implements ProjectMemberService {
 
         projectMemberRepository.delete(member);
         log.info("Removed user {} from project {}", userId, projectId);
+    }
+
+    private void requireMemberManagementPermission(UUID projectId) {
+        UUID userId = SecurityContextUtil.requireCurrentUserId();
+        if (!permissionEvaluator.hasProjectPermission(userId, projectId, PermissionCodes.PROJECT_MANAGE_MEMBERS)) {
+            throw new AccessDeniedOperationException(
+                    "You do not have permission to manage members for this project",
+                    PermissionScope.PROJECT,
+                    PermissionCodes.PROJECT_MANAGE_MEMBERS);
+        }
+    }
+
+    private void requireRoleAssignmentPermission(UUID projectId) {
+        UUID userId = SecurityContextUtil.requireCurrentUserId();
+        if (!permissionEvaluator.hasProjectPermission(userId, projectId, PermissionCodes.PROJECT_ASSIGN_ROLES)) {
+            throw new AccessDeniedOperationException(
+                    "You do not have permission to assign roles for this project",
+                    PermissionScope.PROJECT,
+                    PermissionCodes.PROJECT_ASSIGN_ROLES);
+        }
     }
 
     private Role resolveProjectRole(UUID orgId, String roleCodeInput) {

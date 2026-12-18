@@ -19,7 +19,11 @@ public interface RoleRepository extends JpaRepository<Role, UUID> {
             LEFT JOIN FETCH r.rolePermissions rp
             LEFT JOIN FETCH rp.permission
             WHERE r.scope = :scope
-              AND (r.organization.id = :orgId OR r.organization IS NULL)
+              AND (r.organization.id = :orgId OR (r.organization IS NULL AND NOT EXISTS (
+                  SELECT localRole.id FROM Role localRole
+                  WHERE localRole.organization.id = :orgId AND localRole.scope = r.scope
+                    AND localRole.roleCode = r.roleCode
+              )))
             ORDER BY r.displayName ASC
             """)
     List<Role> findAllByScopeAndOrganizationWithPermissions(
@@ -32,7 +36,11 @@ public interface RoleRepository extends JpaRepository<Role, UUID> {
             LEFT JOIN FETCH rp.permission
             WHERE r.scope = :scope
               AND r.roleCode = :roleCode
-              AND (r.organization.id = :orgId OR r.organization IS NULL)
+              AND (r.organization.id = :orgId OR (r.organization IS NULL AND NOT EXISTS (
+                  SELECT localRole.id FROM Role localRole
+                  WHERE localRole.organization.id = :orgId AND localRole.scope = r.scope
+                    AND localRole.roleCode = r.roleCode
+              )))
             """)
     Optional<Role> findByScopeAndRoleCodeAndOrganizationWithPermissions(
             @Param("scope") RoleScope scope,

@@ -30,6 +30,7 @@ import com.sumpositive.user.repository.UserInvitationRepository;
 import com.sumpositive.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -227,6 +228,19 @@ public class InvitationServiceImpl implements InvitationService {
                     u.setStatusReason("Invitation declined by invitee");
                     userRepository.save(u);
                 });
+    }
+
+    @Override
+    public UUID getResendableInvitationId(UUID userId) {
+        UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
+        User user = userRepository.findByIdAndOrganizationId(userId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+
+        return userInvitationRepository.findInvitationIdsByOrganizationAndEmail(
+                        orgId, user.getEmail(), InvitationStatus.REVOKED, PageRequest.of(0, 1))
+                .stream()
+                .findFirst()
+                .orElse(null);
     }
 
     @Override

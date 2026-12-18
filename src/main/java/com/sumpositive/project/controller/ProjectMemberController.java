@@ -1,7 +1,6 @@
 package com.sumpositive.project.controller;
 
 import com.sumpositive.common.constants.AppConstants;
-import com.sumpositive.common.constants.PermissionCodes;
 import com.sumpositive.common.response.ApiResponse;
 import com.sumpositive.project.dto.request.AddProjectMemberRequest;
 import com.sumpositive.project.dto.request.UpdateProjectMemberRoleRequest;
@@ -44,7 +43,7 @@ public class ProjectMemberController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('" + PermissionCodes.PROJECT_MANAGE_MEMBERS + "')")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Add an active organization user to the project with a project role")
     public ResponseEntity<ApiResponse<ProjectMemberResponse>> addProjectMember(
             @PathVariable UUID projectId,
@@ -55,7 +54,7 @@ public class ProjectMemberController {
     }
 
     @PatchMapping("/{userId}/role")
-    @PreAuthorize("hasAuthority('" + PermissionCodes.PROJECT_MANAGE_MEMBERS + "')")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Update a member's project role (enforces BR-007 minimum one Project Admin)")
     public ResponseEntity<ApiResponse<ProjectMemberResponse>> updateProjectMemberRole(
             @PathVariable UUID projectId,
@@ -66,7 +65,7 @@ public class ProjectMemberController {
     }
 
     @DeleteMapping("/{userId}")
-    @PreAuthorize("hasAuthority('" + PermissionCodes.PROJECT_MANAGE_MEMBERS + "')")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Remove a member from the project (enforces BR-007 minimum one Project Admin)")
     public ResponseEntity<ApiResponse<Void>> removeProjectMember(
             @PathVariable UUID projectId,

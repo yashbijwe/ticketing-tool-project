@@ -82,8 +82,8 @@ public class TicketController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('" + PermissionCodes.TICKET_CREATE + "')")
-    @Operation(summary = "Create a new ticket in a project and generate the next sequential project ticket key")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Create a ticket when assigned project membership grants TICKET_CREATE")
     public ResponseEntity<ApiResponse<TicketDetailResponse>> createTicket(
             @Valid @RequestBody CreateTicketRequest request) {
         TicketDetailResponse created = ticketService.createTicket(request);
@@ -102,8 +102,8 @@ public class TicketController {
     }
 
     @PatchMapping("/{ticketId}/status")
-    @PreAuthorize("hasAuthority('" + PermissionCodes.TICKET_CHANGE_STATUS + "')")
-    @Operation(summary = "Transition ticket workflow status (enforces valid state machine rules)")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Transition ticket workflow status; requires project permission or ticket assignment")
     public ResponseEntity<ApiResponse<TicketDetailResponse>> changeTicketStatus(
             @PathVariable UUID ticketId,
             @Valid @RequestBody ChangeTicketStatusRequest request) {
@@ -122,8 +122,8 @@ public class TicketController {
     }
 
     @DeleteMapping("/{ticketId}")
-    @PreAuthorize("hasAuthority('" + PermissionCodes.TICKET_DELETE + "')")
-    @Operation(summary = "Soft-delete or remove a ticket from the project")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Soft-delete a ticket; only organization admins, project admins, and project managers are allowed")
     public ResponseEntity<ApiResponse<Void>> deleteTicket(@PathVariable UUID ticketId) {
         ticketService.deleteTicket(ticketId);
         return ResponseEntity.ok(ApiResponse.success("Ticket deleted successfully", null));

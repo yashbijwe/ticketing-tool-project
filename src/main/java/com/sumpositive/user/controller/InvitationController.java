@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -53,6 +54,14 @@ public class InvitationController {
     public ResponseEntity<ApiResponse<Void>> declineInvitation(@RequestParam String token) {
         invitationService.declineInvitation(token);
         return ResponseEntity.ok(ApiResponse.success("Invitation declined", null));
+    }
+
+    @GetMapping("/users/{userId}/resendable")
+    @PreAuthorize("hasAuthority('" + PermissionCodes.ORG_MANAGE_USERS + "')")
+    @Operation(summary = "Get the latest resendable invitation for an organization user")
+    public ResponseEntity<ApiResponse<UUID>> getResendableInvitation(@PathVariable UUID userId) {
+        UUID invitationId = invitationService.getResendableInvitationId(userId);
+        return ResponseEntity.ok(ApiResponse.success(invitationId));
     }
 
     @PostMapping("/{invitationId}/resend")

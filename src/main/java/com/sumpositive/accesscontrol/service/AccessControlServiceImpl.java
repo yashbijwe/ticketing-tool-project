@@ -15,7 +15,9 @@ import com.sumpositive.accesscontrol.repository.UserOrgRoleRepository;
 import com.sumpositive.common.constants.AppConstants;
 import com.sumpositive.common.constants.PermissionCodes;
 import com.sumpositive.common.enums.OrgRoleType;
+import com.sumpositive.common.enums.PermissionScope;
 import com.sumpositive.common.enums.RoleScope;
+import com.sumpositive.common.exception.AccessDeniedOperationException;
 import com.sumpositive.common.exception.BusinessRuleException;
 import com.sumpositive.common.exception.ResourceNotFoundException;
 import com.sumpositive.common.util.SecurityContextUtil;
@@ -54,6 +56,7 @@ public class AccessControlServiceImpl implements AccessControlService {
     private final UserRepository userRepository;
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
+    private final PermissionEvaluatorService permissionEvaluator;
 
     @Override
     public RoleMatrixResponse getOrganizationRoleMatrix() {
@@ -62,6 +65,7 @@ public class AccessControlServiceImpl implements AccessControlService {
         List<Permission> allPermissions = permissionRepository.findAllByOrderByCategoryAscCodeAsc();
 
         List<RoleMatrixResponse.PermissionCatalogItemDto> catalogDtos = allPermissions.stream()
+                .filter(p -> p.getApplicableScope() != RoleScope.PLATFORM)
                 .map(p -> RoleMatrixResponse.PermissionCatalogItemDto.builder()
                         .id(p.getId())
                         .code(p.getCode())
@@ -139,6 +143,17 @@ public class AccessControlServiceImpl implements AccessControlService {
                     "Platform-level permissions cannot be assigned to organization roles");
         }
 
+        // Never edit the global role shared by other organizations.
+        if (role.getOrganization() == null) {
+            Role shared = role;
+            var actor = userRepository.findByIdAndOrganizationId(SecurityContextUtil.requireCurrentUserId(), orgId)
+                    .orElseThrow(() -> new BusinessRuleException("RBAC-004", "Organization user required"));
+            role = roleRepository.saveAndFlush(Role.builder()
+                    .organization(actor.getOrganization()).scope(RoleScope.ORGANIZATION)
+                    .roleCode(shared.getRoleCode()).displayName(shared.getDisplayName())
+                    .description(shared.getDescription()).systemDefined(false).build());
+            userOrgRoleRepository.replaceSharedRole(orgId, shared, role);
+        }
         role.getRolePermissions().clear();
         roleRepository.saveAndFlush(role);
 
@@ -198,6 +213,7 @@ public class AccessControlServiceImpl implements AccessControlService {
     @Transactional
     public void assignProjectRole(UUID projectId, AssignProjectRoleRequest request) {
         UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
+        requireProjectPermission(projectId, PermissionCodes.PROJECT_ASSIGN_ROLES);
         String actorEmail = SecurityContextUtil.getCurrentUserEmail().orElse(AppConstants.SYSTEM_ACTOR);
 
         Project project = projectRepository.findByIdAndOrganizationId(projectId, orgId)
@@ -227,6 +243,7 @@ public class AccessControlServiceImpl implements AccessControlService {
     @Transactional
     public void revokeProjectRole(UUID projectId, UUID userId) {
         UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
+        requireProjectPermission(projectId, PermissionCodes.PROJECT_MANAGE_MEMBERS);
 
         Project project = projectRepository.findByIdAndOrganizationId(projectId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project", "id", projectId));
@@ -241,6 +258,16 @@ public class AccessControlServiceImpl implements AccessControlService {
 
         projectMemberRepository.delete(membership);
         log.info("Revoked project role for user {} on project {}", userId, project.getProjectKey());
+    }
+
+    private void requireProjectPermission(UUID projectId, String permissionCode) {
+        UUID userId = SecurityContextUtil.requireCurrentUserId();
+        if (!permissionEvaluator.hasProjectPermission(userId, projectId, permissionCode)) {
+            throw new AccessDeniedOperationException(
+                    "You do not have permission to perform this action for this project",
+                    PermissionScope.PROJECT,
+                    permissionCode);
+        }
     }
 
     @Override

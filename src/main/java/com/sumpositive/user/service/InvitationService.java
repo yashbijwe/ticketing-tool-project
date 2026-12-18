@@ -14,5 +14,7 @@ public interface InvitationService {
 
     void declineInvitation(String token);
 
+    UUID getResendableInvitationId(UUID userId);
+
     void resendInvitation(UUID invitationId);
 }

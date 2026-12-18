@@ -1,5 +1,7 @@
 package com.sumpositive.ticket.service;
 
+import com.sumpositive.accesscontrol.service.PermissionEvaluatorService;
+import com.sumpositive.accesscontrol.repository.UserOrgRoleRepository;
 import com.sumpositive.common.constants.PermissionCodes;
 import com.sumpositive.common.enums.ProjectStatus;
 import com.sumpositive.common.enums.TicketPriority;
@@ -36,6 +38,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -75,6 +78,8 @@ public class TicketServiceImpl implements TicketService {
     private final TicketWatcherRepository ticketWatcherRepository;
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
+    private final UserOrgRoleRepository userOrgRoleRepository;
+    private final PermissionEvaluatorService permissionEvaluator;
     private final UserRepository userRepository;
     private final TicketMapper ticketMapper;
 
@@ -92,16 +97,24 @@ public class TicketServiceImpl implements TicketService {
             Pageable pageable) {
         UUID orgId = SecurityContextUtil.requireCurrentOrganizationId();
         UUID currentUserId = SecurityContextUtil.requireCurrentUserId();
-        boolean canViewAllOrgProjects = SecurityContextUtil.hasAuthority(PermissionCodes.ORG_CREATE_PROJECT);
 
         UUID effectiveAssigneeId = assignedToMe ? currentUserId : assigneeId;
         UUID effectiveReporterId = reportedByMe ? currentUserId : reporterId;
+        List<UUID> accessibleProjectIds = projectMemberRepository
+                .findAllByUserIdAndProjectOrganizationId(currentUserId, orgId)
+                .stream()
+                .map(member -> member.getProject().getId())
+                .filter(id -> permissionEvaluator.hasAssignedProjectPermission(
+                        currentUserId, id, PermissionCodes.TICKET_VIEW))
+                .toList();
+        if (projectId != null && !accessibleProjectIds.contains(projectId)) {
+            throw new AccessDeniedException("You do not have ticket access to this project");
+        }
 
         Page<Ticket> ticketPage = ticketRepository.findAll(
                 TicketSpecification.filterBy(
                         orgId,
-                        currentUserId,
-                        canViewAllOrgProjects,
+                        accessibleProjectIds,
                         projectId,
                         search,
                         status,
@@ -167,7 +180,7 @@ public class TicketServiceImpl implements TicketService {
             throw new BusinessRuleException("TKT-001", "Cannot create tickets in an archived project");
         }
 
-        verifyProjectWriteAccess(project.getId(), currentUserId);
+        verifyProjectPermission(project.getId(), currentUserId, PermissionCodes.TICKET_CREATE);
 
         User reporter = userRepository.findByIdAndOrganizationId(currentUserId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", currentUserId));
@@ -267,6 +280,12 @@ public class TicketServiceImpl implements TicketService {
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
 
         ensureProjectIsActive(ticket.getProject());
+        boolean isAssignee = ticket.getAssignee() != null && ticket.getAssignee().getId().equals(currentUserId);
+        boolean canChangeStatus = permissionEvaluator.hasProjectPermission(
+                currentUserId, ticket.getProject().getId(), PermissionCodes.TICKET_CHANGE_STATUS);
+        if (!isAssignee && !canChangeStatus) {
+            throw new BusinessRuleException("TKT-STATUS-001", "You must be the ticket assignee or have project status permission");
+        }
         verifyProjectWriteAccess(ticket.getProject().getId(), currentUserId);
 
         TicketStatus currentStatus = ticket.getStatus();
@@ -347,7 +366,19 @@ public class TicketServiceImpl implements TicketService {
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
 
         ensureProjectIsActive(ticket.getProject());
-        verifyProjectWriteAccess(ticket.getProject().getId(), currentUserId);
+        boolean isOrganizationAdmin = userOrgRoleRepository.findByOrganizationIdAndUserIdWithPermissions(orgId, currentUserId)
+                .map(assignment -> "ORG_ADMIN".equals(assignment.getRole().getRoleCode())
+                        || "PROJECT_MANAGER".equals(assignment.getRole().getRoleCode()))
+                .orElse(false);
+        boolean isProjectAdminOrManager = projectMemberRepository.findByProjectIdAndUserId(ticket.getProject().getId(), currentUserId)
+                .map(member -> "PROJECT_ADMIN".equals(member.getProjectRole())
+                        || "PROJECT_MANAGER".equals(member.getProjectRole()))
+                .orElse(false);
+        if (!isOrganizationAdmin && !isProjectAdminOrManager) {
+            throw new BusinessRuleException(
+                    "TKT-DELETE-001",
+                    "Only Organization Admins, Project Admins, and Project Managers can delete tickets");
+        }
 
         ticket.setDeleted(true);
         ticketRepository.save(ticket);
@@ -382,9 +413,12 @@ public class TicketServiceImpl implements TicketService {
     }
 
     private void verifyProjectReadAccess(UUID projectId, UUID userId) {
-        boolean canViewAllOrgProjects = SecurityContextUtil.hasAuthority(PermissionCodes.ORG_CREATE_PROJECT);
-        if (!canViewAllOrgProjects && !projectMemberRepository.existsByProjectIdAndUserId(projectId, userId)) {
-            throw new BusinessRuleException("BR-005", "You do not have access to this project");
+        verifyProjectPermission(projectId, userId, PermissionCodes.TICKET_VIEW);
+    }
+
+    private void verifyProjectPermission(UUID projectId, UUID userId, String permissionCode) {
+        if (!permissionEvaluator.hasAssignedProjectPermission(userId, projectId, permissionCode)) {
+            throw new AccessDeniedException("You do not have " + permissionCode + " permission for this project");
         }
     }
 

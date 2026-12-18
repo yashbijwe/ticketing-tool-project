@@ -1,5 +1,7 @@
 package com.sumpositive.config;
 
+import com.sumpositive.accesscontrol.repository.UserOrgRoleRepository;
+import com.sumpositive.common.enums.UserStatus;
 import com.sumpositive.user.entity.User;
 import com.sumpositive.user.repository.UserRepository;
 import io.jsonwebtoken.Claims;
@@ -33,6 +35,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final UserRepository userRepository;
+    private final UserOrgRoleRepository userOrgRoleRepository;
 
     @Override
     protected void doFilterInternal(
@@ -47,13 +50,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String email = claims.getSubject();
             String userIdStr = claims.get("userId", String.class);
 
-            boolean mustResetPassword = false;
-            if (StringUtils.hasText(userIdStr)) {
-                mustResetPassword = userRepository.findById(UUID.fromString(userIdStr))
-                        .map(User::isMustResetPassword)
-                        .orElse(false);
+            String organizationIdStr = claims.get("organizationId", String.class);
+            if (!StringUtils.hasText(userIdStr) || !StringUtils.hasText(organizationIdStr)) {
+                response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+                return;
             }
-
+            UUID userId = UUID.fromString(userIdStr);
+            UUID organizationId = UUID.fromString(organizationIdStr);
+            User user = userRepository.findByIdAndOrganizationId(userId, organizationId).orElse(null);
+            if (user == null || user.getStatus() != UserStatus.ACTIVE) {
+                response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+                return;
+            }
+            boolean mustResetPassword = user.isMustResetPassword();
             String path = request.getRequestURI();
             if (mustResetPassword
                     && !path.equals("/api/v1/auth/change-password")
@@ -66,13 +75,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
 
-            List<?> rawAuthorities = claims.get("authorities", List.class);
-            List<SimpleGrantedAuthority> authorities = rawAuthorities == null
-                    ? List.of()
-                    : rawAuthorities.stream()
-                            .map(Object::toString)
-                            .map(SimpleGrantedAuthority::new)
-                            .toList();
+            // The signed token identifies the session. Grants can change during its lifetime.
+            var assignment = userOrgRoleRepository.findByOrganizationIdAndUserIdWithPermissions(organizationId, userId);
+            if (assignment.isEmpty()) {
+                response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+                return;
+            }
+            List<SimpleGrantedAuthority> authorities = assignment.get().getRole().getRolePermissions().stream()
+                    .map(mapping -> new SimpleGrantedAuthority(mapping.getPermission().getCode()))
+                    .distinct()
+                    .toList();
 
             Map<String, Object> principalMap = new HashMap<>();
             principalMap.put("email", email);

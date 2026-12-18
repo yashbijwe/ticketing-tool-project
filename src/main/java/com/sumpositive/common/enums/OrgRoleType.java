@@ -6,5 +6,5 @@ public enum OrgRoleType {
     IT_SUPPORT_ADMIN,
     IT_SUPPORT_AGENT,
     PROJECT_MANAGER,
-    TEAM_MEMBER
+    ORGANIZATION_MEMBER
 }

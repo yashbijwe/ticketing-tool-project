@@ -65,7 +65,7 @@ public class RoleController {
     }
 
     @PutMapping("/projects/{projectId}/members/role")
-    @PreAuthorize("hasAuthority('" + PermissionCodes.PROJECT_MANAGE_MEMBERS + "')")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Assign or update a user's project-scoped role")
     public ResponseEntity<ApiResponse<Void>> assignProjectRole(
             @PathVariable UUID projectId,
@@ -75,7 +75,7 @@ public class RoleController {
     }
 
     @DeleteMapping("/projects/{projectId}/members/{userId}")
-    @PreAuthorize("hasAuthority('" + PermissionCodes.PROJECT_MANAGE_MEMBERS + "')")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Revoke a user's membership and role from a project")
     public ResponseEntity<ApiResponse<Void>> revokeProjectRole(
             @PathVariable UUID projectId,

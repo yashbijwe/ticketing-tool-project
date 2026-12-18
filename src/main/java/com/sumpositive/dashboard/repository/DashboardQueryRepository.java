@@ -130,13 +130,14 @@ public class DashboardQueryRepository {
                 .getSingleResult();
     }
 
-    public List<Ticket> findUserFocusTickets(UUID orgId, UUID userId, int limit) {
+    public List<Ticket> findUserFocusTickets(UUID orgId, UUID userId, UUID projectId, int limit) {
         return entityManager.createQuery("""
                         SELECT t
                         FROM Ticket t
                         JOIN FETCH t.project p
                         WHERE t.organization.id = :orgId
                           AND t.assignee.id = :userId
+                          AND t.project.id = :projectId
                           AND t.deleted = false
                           AND t.status IN :openStatuses
                         ORDER BY
@@ -151,18 +152,20 @@ public class DashboardQueryRepository {
                         """, Ticket.class)
                 .setParameter("orgId", orgId)
                 .setParameter("userId", userId)
+                .setParameter("projectId", projectId)
                 .setParameter("openStatuses", NON_TERMINAL_TICKET_STATUSES)
                 .setMaxResults(limit)
                 .getResultList();
     }
 
-    public List<Ticket> findUserUpcomingDeadlines(UUID orgId, UUID userId, LocalDate horizonDate, int limit) {
+    public List<Ticket> findUserUpcomingDeadlines(UUID orgId, UUID userId, UUID projectId, LocalDate horizonDate, int limit) {
         return entityManager.createQuery("""
                         SELECT t
                         FROM Ticket t
                         JOIN FETCH t.project p
                         WHERE t.organization.id = :orgId
                           AND t.assignee.id = :userId
+                          AND t.project.id = :projectId
                           AND t.deleted = false
                           AND t.dueDate IS NOT NULL
                           AND t.dueDate <= :horizonDate
@@ -171,6 +174,7 @@ public class DashboardQueryRepository {
                         """, Ticket.class)
                 .setParameter("orgId", orgId)
                 .setParameter("userId", userId)
+                .setParameter("projectId", projectId)
                 .setParameter("horizonDate", horizonDate)
                 .setParameter("openStatuses", NON_TERMINAL_TICKET_STATUSES)
                 .setMaxResults(limit)

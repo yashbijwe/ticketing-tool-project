@@ -3,15 +3,13 @@ package com.sumpositive.ticket.specification;
 import com.sumpositive.common.enums.TicketPriority;
 import com.sumpositive.common.enums.TicketStatus;
 import com.sumpositive.common.enums.TicketType;
-import com.sumpositive.project.entity.ProjectMember;
 import com.sumpositive.ticket.entity.Ticket;
 import jakarta.persistence.criteria.Predicate;
-import jakarta.persistence.criteria.Root;
-import jakarta.persistence.criteria.Subquery;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -24,8 +22,7 @@ public final class TicketSpecification {
 
     public static Specification<Ticket> filterBy(
             UUID organizationId,
-            UUID currentUserId,
-            boolean canViewAllOrgProjects,
+            Collection<UUID> accessibleProjectIds,
             UUID projectId,
             String search,
             TicketStatus status,
@@ -40,13 +37,10 @@ public final class TicketSpecification {
             predicates.add(criteriaBuilder.equal(root.get("organization").get("id"), organizationId));
             predicates.add(criteriaBuilder.isFalse(root.get("deleted")));
 
-            // BR-005: Non-admin users only see tickets from projects they belong to
-            if (!canViewAllOrgProjects) {
-                Subquery<UUID> accessibleProjects = query.subquery(UUID.class);
-                Root<ProjectMember> memberRoot = accessibleProjects.from(ProjectMember.class);
-                accessibleProjects.select(memberRoot.get("project").get("id"))
-                        .where(criteriaBuilder.equal(memberRoot.get("user").get("id"), currentUserId));
-                predicates.add(root.get("project").get("id").in(accessibleProjects));
+            if (accessibleProjectIds == null || accessibleProjectIds.isEmpty()) {
+                predicates.add(criteriaBuilder.disjunction());
+            } else {
+                predicates.add(root.get("project").get("id").in(accessibleProjectIds));
             }
 
             if (projectId != null) {
